@@ -1,0 +1,101 @@
+rules_version = '2';
+
+// 구좌 마을 앱 — 권한 규칙
+// Firebase 콘솔 → Firestore → 규칙(Rules) 탭에 이 내용을 그대로 붙여 넣고 "게시"를 누르세요.
+//
+// 누가 무엇을 할 수 있나요?
+// - 전체 관리자: 아래 OWNERS 목록의 계정 + admins 문서에 role 'super'가 있는 계정
+// - 마을 관리자: 초대 링크로 등록되어 admins 문서에 role 'village'와 villageId가 있는 계정
+// - 주민: 공지·일정·연락처 읽기, 문의 남기기(자기 문의만 다시 볼 수 있음), 확인 표시
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    // 앱 제작자(첫 전체 관리자) — 사용자 UID
+    function isOwner() {
+      return signedIn() && request.auth.uid in ['1TJMP7dGOuSTPHym2TzKlu2S6up2'];
+    }
+
+    function adminPath() { return /databases/$(database)/documents/admins/$(request.auth.uid); }
+    function hasAdminDoc() { return signedIn() && exists(adminPath()); }
+    function adminData() { return get(adminPath()).data; }
+
+    function isSuper() {
+      return isOwner() || (hasAdminDoc() && adminData().role == 'super');
+    }
+    function isVillageAdmin(vid) {
+      return isSuper() || (hasAdminDoc() && adminData().role == 'village' && adminData().villageId == vid);
+    }
+
+    // ---------- 마을 ----------
+    match /villages/{vid} {
+      allow read: if true;
+      allow create, delete: if isSuper();
+      // 마을 관리자는 자기 마을의 연락처만 고칠 수 있음
+      allow update: if isSuper()
+        || (isVillageAdmin(vid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contacts', 'updatedAt']));
+
+      match /notices/{nid} {
+        allow read: if true;
+        allow create, update, delete: if isVillageAdmin(vid);
+
+        // 주민의 "확인했어요" 기록 (한 사람당 한 번)
+        match /reads/{uid} {
+          allow create: if signedIn() && request.auth.uid == uid;
+          allow read: if isVillageAdmin(vid) || (signedIn() && request.auth.uid == uid);
+        }
+      }
+
+      match /schedule/{sid} {
+        allow read: if true;
+        allow create, update, delete: if isVillageAdmin(vid);
+      }
+
+      match /inquiries/{qid} {
+        allow create: if signedIn()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.done == false
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
+          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+          && request.resource.data.phone is string && request.resource.data.phone.size() <= 30;
+        allow read: if isVillageAdmin(vid) || (signedIn() && resource.data.uid == request.auth.uid);
+        allow update: if isVillageAdmin(vid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done']);
+        allow delete: if isVillageAdmin(vid);
+      }
+    }
+
+    // ---------- 관리자 ----------
+    match /admins/{uid} {
+      allow read: if isSuper() || (signedIn() && request.auth.uid == uid);
+      allow update, delete: if isSuper();
+      // 전체 관리자가 직접 만들거나, 초대받은 사람이 초대 코드로 자기 자신을 등록
+      allow create: if isSuper()
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.role == 'village'
+            && request.resource.data.inviteCode is string
+            && exists(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode))
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.used == false
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.villageId == request.resource.data.villageId
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.expiresAt > request.time
+            && getAfter(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.usedBy == uid);
+    }
+
+    // ---------- 초대 ----------
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if isSuper();
+      allow create, delete: if isSuper();
+      allow update: if isSuper()
+        || (signedIn()
+            && resource.data.used == false
+            && resource.data.expiresAt > request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedAt'])
+            && request.resource.data.used == true
+            && request.resource.data.usedBy == request.auth.uid
+            && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+  }
+}

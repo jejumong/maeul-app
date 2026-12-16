@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFD84A">
+<title>한동리 마을</title>
+<meta name="claude:search" content="시골 마을 주민용 공지 웹앱입니다. 노란색과 하늘색의 큰 글씨 화면에서 오늘 날짜, 최근 공지, 그날 일정을 보고 공지를 소리로 들을 수 있습니다. 공지는 별도의 관리자 앱에서 이장이 씁니다. 마을 방송 앱, 시니어용 공지 앱과 비슷합니다.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="한동리">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app" class="app" aria-live="polite"></div>
+<div id="toast" class="toast" role="status"></div>
+<script src="firebase-config.js"></script>
+<script src="config.js"></script>
+<script src="load-api.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

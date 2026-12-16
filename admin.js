@@ -1,0 +1,754 @@
+// 마을 관리 앱 — 전체 관리자(앱 제작자·읍사무소)와 마을 관리자(이장·마을 사무소)가 함께 씁니다.
+// 전체 관리자: 이메일로 로그인 → 마을 추가, 마을 관리자 초대, 읍 전체 공지, 모든 마을 관리
+// 마을 관리자: 초대 링크로 한 번 등록 → 자기 마을의 공지·일정·문의·연락처만 관리
+(function () {
+  'use strict';
+
+  var app = document.getElementById('app');
+  var toastEl = document.getElementById('toast');
+  var DAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+  var KINDS = ['행사', '건강', '모임', '교육', '기타'];
+
+  var state = {
+    user: null,        // 로그인한 사람
+    me: null,          // admins 문서 (마을 관리자일 때)
+    role: null,        // 'super' | 'village' | null
+    authKnown: false,
+    draft: null,       // 쓰는 중인 공지
+    eupDraft: null,    // 쓰는 중인 읍 전체 공지
+    newInvite: null,   // 방금 만든 초대 코드
+    contactsDirty: false,
+    reads: {},         // 공지별 확인 수
+    navCount: 0,
+    recog: null,
+    busy: false
+  };
+
+  // ---------- 작은 도구들 ----------
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function parseYmd(s) { var p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
+  function fmtDate(s) { var d = parseYmd(s); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + DAYS[d.getDay()]; }
+  function timeText(hm) {
+    if (!hm) return '';
+    var p = hm.split(':').map(Number), h = p[0], m = p[1] || 0, h12 = h % 12 === 0 ? 12 : h % 12;
+    return (h < 12 ? '오전 ' : '오후 ') + h12 + '시' + (m ? ' ' + m + '분' : '');
+  }
+  function stamp(ts) {
+    var d = new Date(ts), same = ymd(d) === ymd(new Date());
+    return (same ? '오늘 ' : (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ') + timeText(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
+  }
+  function paras(t) {
+    return String(t || '').split(/\n+/).filter(function (p) { return p.trim(); }).map(function (p) { return '<p>' + esc(p.trim()) + '</p>'; }).join('');
+  }
+  function val(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
+  var toastTimer;
+  function toast(msg) {
+    toastEl.textContent = msg; toastEl.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2800);
+  }
+  function errMsg(e) {
+    var c = (e && e.code) || '';
+    if (/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)) return '이메일이나 비밀번호가 맞지 않아요';
+    if (/too-many-requests/.test(c)) return '여러 번 틀려서 잠시 막혔어요. 조금 뒤에 다시 해 주세요';
+    if (/permission-denied/.test(c)) return '이 일을 할 권한이 없어요';
+    if (/unavailable|network/.test(c)) return '인터넷 연결을 확인해 주세요';
+    return '잘 되지 않았어요. 다시 해 주세요';
+  }
+  function inviteLink(code) { return location.origin + location.pathname + '#/invite/' + code; }
+
+  // ---------- 아이콘 ----------
+  function svg(path, size, sw) {
+    return '<svg width="' + (size || 26) + '" height="' + (size || 26) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (sw || 2.3) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
+  }
+  var I = {
+    back: function () { return svg('<path d="m15 6-6 6 6 6"/>', 26, 2.6); },
+    chev: function () { return svg('<path d="m9 6 6 6-6 6"/>', 26, 2.6); },
+    check: function () { return svg('<path d="M5 12.5 10 17 19 7"/>', 26, 2.8); },
+    mic: function () { return svg('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/>', 28); },
+    pen: function () { return svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', 26, 2.3); },
+    plus: function () { return svg('<path d="M12 5v14M5 12h14"/>', 26, 2.6); },
+    megaphone: function () { return svg('<path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>', 28); },
+    cal: function () { return svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', 28); },
+    chat: function () { return svg('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/>', 28); },
+    book: function () { return svg('<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><circle cx="12" cy="9" r="2.5"/><path d="M8.5 14a3.5 3.5 0 0 1 7 0"/>', 28, 2.1); },
+    people: function () { return svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14a6.5 6.5 0 0 1 3.5 6"/>', 24, 2.2); },
+    link: function () { return svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', 22, 2.3); },
+    share: function () { return svg('<path d="M12 3v12"/><path d="m8 7 4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>', 22, 2.4); },
+    phone: function () { return svg('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>', 22); }
+  };
+
+  // ---------- 서버 구독 (보고 있는 화면에 필요한 것만 받아 옵니다) ----------
+  var live = {};   // key → { unsub, data, ok }
+  function want(map) {
+    Object.keys(live).forEach(function (k) {
+      if (!map[k]) { try { live[k].unsub(); } catch (e) { /* 무시 */ } delete live[k]; }
+    });
+    Object.keys(map).forEach(function (k) {
+      if (live[k]) return;
+      var slot = { data: null, ok: false, unsub: function () {} };
+      live[k] = slot;
+      slot.unsub = map[k](function (d) { slot.data = d; slot.ok = true; onData(); }, function (e) { slot.err = e; slot.ok = true; onData(); });
+    });
+  }
+  function got(k) { return live[k] && live[k].ok ? live[k].data : null; }
+  function loaded(keys) { return keys.every(function (k) { return live[k] && live[k].ok; }); }
+  var dataTimer;
+  function onData() { clearTimeout(dataTimer); dataTimer = setTimeout(function () { render(true); }, 30); }
+
+  function villagesSub(cb, e) { return API.watchVillages(cb, e); }
+  function vSubs(vid) {
+    var m = {};
+    m['v:' + vid] = function (cb, e) { return API.watchVillage(vid, cb, e); };
+    m['n:' + vid] = function (cb, e) { return API.watchNotices(vid, cb, e); };
+    m['s:' + vid] = function (cb, e) { return API.watchSchedule(vid, cb, e); };
+    m['q:' + vid] = function (cb, e) { return API.watchInquiries(vid, cb, e); };
+    return m;
+  }
+
+  // ---------- 공통 조각 ----------
+  function top(title, backHref, right) {
+    return '<div class="admin-top">' +
+      (backHref ? '<a class="pill-btn back" href="' + backHref + '" data-action="back">' + I.back() + ' 뒤로</a>' : '') +
+      '<span class="page-title">' + esc(title) + '</span>' + (right || '<span></span>') + '</div>';
+  }
+  function loadingView(title) {
+    return top(title || '마을 관리') + '<div class="scroll"><div class="status-box"><span class="spinner" aria-hidden="true"></span><span class="et-title">불러오는 중이에요</span></div></div>';
+  }
+  function vNav(vid, active) {
+    var q = got('q:' + vid) || [];
+    var waiting = q.filter(function (x) { return !x.done; }).length;
+    var items = [
+      ['notices', I.megaphone(), '공지'],
+      ['schedule', I.cal(), '일정'],
+      ['inq', I.chat(), '문의' + (waiting ? ' <span class="badge">' + waiting + '</span>' : '')],
+      ['contacts', I.book(), '연락처']
+    ];
+    return '<nav class="nav" aria-label="메뉴">' + items.map(function (it) {
+      var on = it[0] === active;
+      return '<a href="#/v/' + vid + '/' + it[0] + '" class="' + (on ? 'on' : '') + '"' + (on ? ' aria-current="page"' : '') + '>' + it[1] + '<span>' + it[2] + '</span></a>';
+    }).join('') + '</nav>';
+  }
+  function villageName(vid) {
+    var v = got('v:' + vid);
+    var n = v && v.name ? v.name : vid;
+    return /마을$/.test(n) ? n : n + ' 마을';
+  }
+
+  // ---------- 로그인 ----------
+  function viewLogin() {
+    want({});
+    var anonNote = state.user && state.user.anonymous
+      ? '<p class="help">이 휴대폰은 아직 마을 관리자로 등록되지 않았어요. 읍사무소에서 받은 <b>초대 링크</b>를 눌러 주세요.</p>' : '';
+    return top('마을 관리') + '<div class="scroll">' +
+      '<form class="form card login-card" data-form="login" novalidate>' +
+        '<h2>전체 관리자 로그인</h2>' +
+        '<div class="field"><label for="l-email">이메일</label><input id="l-email" type="email" autocomplete="username" inputmode="email"></div>' +
+        '<div class="field"><label for="l-pw">비밀번호</label><input id="l-pw" type="password" autocomplete="current-password"></div>' +
+        '<button class="btn-main" type="submit">' + I.check() + ' 로그인</button>' +
+      '</form>' +
+      '<div class="demo-note">이장님·마을 사무소는 로그인하지 않아요. 읍사무소에서 보내 드린 <b>초대 링크</b>를 한 번 누르면 이 휴대폰이 마을 관리자로 등록됩니다.</div>' +
+      anonNote + '</div>';
+  }
+
+  // ---------- 초대 받기 ----------
+  var inviteCache = {};
+  function viewInvite(code) {
+    if (state.role === 'super') {
+      return top('초대 링크') + '<div class="scroll"><div class="guide card"><h2>전체 관리자로 로그인된 상태예요</h2>' +
+        '<p>초대 링크는 이장님 휴대폰에서 열어 주세요. 이 창에서 등록하면 전체 관리자 계정이 바뀌지 않아요.</p>' +
+        '<p class="help">초대 링크: ' + esc(inviteLink(code)) + '</p><a class="btn-line" href="#/">처음 화면으로</a></div></div>';
+    }
+    var c = inviteCache[code];
+    if (!c) {
+      inviteCache[code] = { loading: true };
+      API.getInvite(code).then(function (inv) {
+        if (!inv) { inviteCache[code] = { bad: '없는 초대 링크예요' }; render(); return; }
+        if (inv.used) { inviteCache[code] = { bad: '이미 사용한 초대 링크예요' }; render(); return; }
+        if (inv.expiresAt && inv.expiresAt < Date.now()) { inviteCache[code] = { bad: '기간(7일)이 지난 초대 링크예요' }; render(); return; }
+        inviteCache[code] = { inv: inv };
+        want({ ['v:' + inv.villageId]: function (cb, e) { return API.watchVillage(inv.villageId, cb, e); } });
+        render();
+      }).catch(function () { inviteCache[code] = { bad: '초대 정보를 불러오지 못했어요' }; render(); });
+      return loadingView('초대 받기');
+    }
+    if (c.loading) return loadingView('초대 받기');
+    if (c.bad) {
+      return top('초대 받기') + '<div class="scroll"><div class="guide card"><h2>' + esc(c.bad) + '</h2>' +
+        '<p>읍사무소에 새 초대 링크를 부탁해 주세요.</p></div></div>';
+    }
+    var vid = c.inv.villageId;
+    want({ ['v:' + vid]: function (cb, e) { return API.watchVillage(vid, cb, e); } });
+    if (state.me && state.me.villageId === vid) { location.hash = '#/v/' + vid; return ''; }
+    return top('초대 받기') + '<div class="scroll"><div class="guide card">' +
+      '<h2>' + esc(villageName(vid)) + ' 관리자로 등록할까요?</h2>' +
+      '<p>등록하면 이 휴대폰에서 공지를 쓰고, 일정을 넣고, 주민 문의를 볼 수 있어요.</p>' +
+      '<div class="fact"><span class="fact-txt"><span class="fact-k">이름</span><span class="fact-v">' + esc(c.inv.name) + '</span></span></div>' +
+      '<button class="btn-main" data-action="claim" data-id="' + esc(code) + '">' + I.check() + ' 관리자로 등록하기</button>' +
+      '<p class="help">등록한 뒤에는 이 화면을 <b>휴대폰 홈 화면에 추가</b>해 두세요. 인터넷 창의 기록을 지우면 다시 초대를 받아야 해요.</p>' +
+      '</div></div>';
+  }
+
+  // ---------- 전체 관리자: 처음 화면 ----------
+  function viewOwnerHome() {
+    want({ villages: villagesSub, admins: function (cb, e) { return API.watchAdmins(cb, e); }, invites: function (cb, e) { return API.watchInvites(cb, e); } });
+    if (!loaded(['villages', 'admins', 'invites'])) return loadingView('전체 관리');
+    var vs = got('villages') || [], ads = got('admins') || [], inv = got('invites') || [];
+    var now = Date.now();
+    var cards = vs.map(function (v) {
+      var nAd = ads.filter(function (a) { return a.villageId === v.id; }).length;
+      var nInv = inv.filter(function (i) { return i.villageId === v.id && !i.used && i.expiresAt > now; }).length;
+      var status = nAd ? '<span class="st ok">운영 중</span>' : (nInv ? '<span class="st wait">초대 보냄</span>' : '<span class="st none">관리자 없음</span>');
+      return '<div class="a-row">' +
+        '<div class="a-row-top"><span><span class="a-title">' + esc(v.name) + '</span> <span class="a-meta">(' + esc(v.id) + ')</span></span>' + status + '</div>' +
+        '<span class="a-meta">관리자 ' + nAd + '명' + (nInv ? ' · 초대 대기 ' + nInv + '건' : '') + '</span>' +
+        '<div class="a-btns"><a class="mini-btn strong" href="#/v/' + esc(v.id) + '">마을 관리 들어가기</a>' +
+        '<a class="mini-btn" href="#/v/' + esc(v.id) + '/admins">' + I.people() + ' 관리자 초대</a></div>' +
+      '</div>';
+    }).join('');
+    return top('전체 관리', '', '<button class="pill-btn" data-action="logout">로그아웃</button>') +
+      '<div class="scroll">' +
+        '<div class="admin-actions">' +
+          '<a class="btn-main" href="#/eup">' + I.megaphone() + '<span>읍 전체 공지</span></a>' +
+          '<a class="btn-main alt" href="#/add-village">' + I.plus() + '<span>마을 추가</span></a>' +
+        '</div>' +
+        '<div class="sec-title">마을 ' + vs.length + '곳</div>' +
+        '<div class="list">' + (cards || '<div class="empty">아직 등록한 마을이 없어요. 위의 "마을 추가"를 눌러 첫 마을을 만들어 주세요.</div>') + '</div>' +
+        '<p class="help pad">로그인: ' + esc(state.user && state.user.email) + '</p>' +
+      '</div>';
+  }
+
+  function viewAddVillage() {
+    want({ villages: villagesSub });
+    return top('마을 추가', '#/') + '<div class="scroll"><form class="form" data-form="village" novalidate>' +
+      '<div class="field"><label for="v-name">마을 이름</label><input id="v-name" maxlength="20" placeholder="예: 한동리"></div>' +
+      '<div class="field"><label for="v-id">영문 이름 (주소에 쓰임)</label><input id="v-id" maxlength="30" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="예: handong">' +
+        '<span class="help">영어 소문자·숫자·빼기(-)만 쓸 수 있어요. 한 번 정하면 바꿀 수 없어요.<br>주민 앱 주소: …/?v=<b>영문이름</b></span></div>' +
+      '<button class="btn-main" type="submit">' + I.check() + ' 마을 만들기</button>' +
+    '</form></div>';
+  }
+
+  // ---------- 전체 관리자: 읍 전체 공지 ----------
+  function viewEup(preview) {
+    want({ villages: villagesSub });
+    if (!loaded(['villages'])) return loadingView('읍 전체 공지');
+    var vs = got('villages') || [];
+    var d = state.eupDraft || { vids: vs.map(function (v) { return v.id; }), title: '', body: '', author: '구좌읍사무소', eventDate: '', eventTime: '', place: '', bring: '' };
+    if (preview) {
+      if (!state.eupDraft) { location.hash = '#/eup'; return ''; }
+      var names = vs.filter(function (v) { return d.vids.indexOf(v.id) >= 0; }).map(function (v) { return v.name; }).join(', ');
+      return top('보내기 전 확인', '#/eup') + '<div class="scroll"><div class="preview-wrap">' +
+        '<span class="preview-label">받는 마을 (' + d.vids.length + '곳): ' + esc(names) + '</span>' +
+        previewCard(d) +
+        '<button class="btn-main" data-action="send-eup">' + I.check() + ' ' + d.vids.length + '개 마을에 보내기</button>' +
+        '<a class="btn-line" href="#/eup">고치기</a></div></div>';
+    }
+    var boxes = vs.map(function (v) {
+      return '<label class="chk"><input type="checkbox" name="eup-v" value="' + esc(v.id) + '"' + (d.vids.indexOf(v.id) >= 0 ? ' checked' : '') + '> ' + esc(v.name) + '</label>';
+    }).join('');
+    return top('읍 전체 공지', '#/') + '<div class="scroll"><form class="form" data-form="eup" novalidate>' +
+      '<div class="group-box"><span class="group-title">받는 마을</span><div class="chk-grid">' + (boxes || '<span class="help">마을을 먼저 추가해 주세요</span>') + '</div></div>' +
+      noticeFields(d) +
+      '<div class="field"><label for="f-author">보내는 곳</label><input id="f-author" maxlength="20" value="' + esc(d.author) + '"></div>' +
+      '<button class="btn-main" type="submit">미리 보기</button></form></div>';
+  }
+
+  // ---------- 공지 입력 칸 (마을 공지·읍 공지 함께 씀) ----------
+  function noticeFields(d) {
+    var hasSR = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+    return '<div class="field"><label for="f-title">제목</label><input id="f-title" maxlength="40" placeholder="예: 토요일 마을 대청소" value="' + esc(d.title) + '"></div>' +
+      '<div class="field"><label for="f-body">내용</label>' +
+        '<button type="button" class="mic" data-action="mic" data-target="f-body">' + I.mic() + '<span class="mic-label">말로 입력하기</span></button>' +
+        '<textarea id="f-body" maxlength="2000" placeholder="주민들께 알릴 내용을 써 주세요">' + esc(d.body) + '</textarea>' +
+        (hasSR ? '' : '<span class="help">키보드의 마이크 버튼을 눌러 말씀하셔도 글로 적힙니다.</span>') + '</div>' +
+      '<div class="group-box"><span class="group-title">행사가 있으면 <span class="opt">(없으면 비워 두세요)</span></span>' +
+        '<div class="field-row"><div class="field"><label for="f-date">날짜</label><input id="f-date" type="date" value="' + esc(d.eventDate) + '"></div>' +
+        '<div class="field"><label for="f-time">시간</label><input id="f-time" type="time" value="' + esc(d.eventTime) + '"></div></div>' +
+        '<div class="field"><label for="f-place">어디서</label><input id="f-place" maxlength="40" placeholder="예: 마을회관 앞" value="' + esc(d.place) + '"></div>' +
+        '<div class="field"><label for="f-bring">준비물</label><input id="f-bring" maxlength="80" placeholder="예: 목장갑, 모자" value="' + esc(d.bring) + '"></div>' +
+      '</div>';
+  }
+  function readNoticeFields() {
+    return { title: val('f-title'), body: val('f-body'), eventDate: val('f-date'), eventTime: val('f-time'), place: val('f-place'), bring: val('f-bring'), author: val('f-author') || '이장' };
+  }
+  function checkNotice(d) {
+    if (!d.title) { toast('제목을 써 주세요'); return false; }
+    if (!d.body) { toast('내용을 써 주세요'); return false; }
+    if (d.eventTime && !d.eventDate) { toast('행사 날짜도 골라 주세요'); return false; }
+    return true;
+  }
+  function previewCard(d) {
+    var facts = '';
+    if (d.eventDate) facts += '<div class="fact"><span class="fact-txt"><span class="fact-k">언제</span><span class="fact-v">' + esc(fmtDate(d.eventDate) + (d.eventTime ? ' ' + timeText(d.eventTime) : '')) + '</span></span></div>';
+    if (d.place) facts += '<div class="fact"><span class="fact-txt"><span class="fact-k">어디서</span><span class="fact-v">' + esc(d.place) + '</span></span></div>';
+    if (d.bring) facts += '<div class="fact"><span class="fact-txt"><span class="fact-k">준비물</span><span class="fact-v">' + esc(d.bring) + '</span></span></div>';
+    return '<div class="preview-card"><div class="card pv">' +
+      '<span class="tag">새 공지</span><h3 class="pv-title">' + esc(d.title) + '</h3>' +
+      '<div class="pv-body">' + paras(d.body) + '</div>' + facts +
+      '<span class="a-meta">보내는 사람: ' + esc(d.author || '이장') + '</span></div></div>';
+  }
+
+  // ---------- 마을: 공지 ----------
+  function guardVillage(vid) {
+    if (state.role === 'super') return true;
+    if (state.role === 'village' && state.me.villageId === vid) return true;
+    location.hash = state.role === 'village' ? '#/v/' + state.me.villageId : '#/';
+    return false;
+  }
+  function vTop(vid) {
+    var right = state.role === 'super' ? '<a class="pill-btn" href="#/v/' + vid + '/admins">' + I.people() + ' 관리자</a>' : '<span></span>';
+    return top(villageName(vid), state.role === 'super' ? '#/' : '', right);
+  }
+
+  function viewNotices(vid) {
+    var keys = Object.keys(vSubs(vid));
+    if (!loaded(keys)) return loadingView(villageName(vid));
+    if (!got('v:' + vid)) return top('마을 관리', state.role === 'super' ? '#/' : '') + '<div class="scroll"><div class="empty" style="margin-top:1rem">없는 마을이에요</div></div>';
+    var ns = got('n:' + vid) || [];
+    var rows = ns.map(function (n) {
+      var r = state.reads[n.id];
+      return '<div class="a-row"><div class="a-row-top"><span class="a-title">' + esc(n.title) + '</span>' +
+        '<span class="reads">확인<b>' + (r == null ? '…' : r + '명') + '</b></span></div>' +
+        '<span class="a-meta">' + esc(stamp(n.createdAt)) + ' · ' + esc(n.author || '이장') + (n.eventDate ? ' · 행사 ' + esc(fmtDate(n.eventDate)) : '') + '</span>' +
+        '<span class="a-body clamp2">' + esc(n.body) + '</span>' +
+        '<div class="a-btns"><button class="del" data-action="del-notice" data-id="' + esc(n.id) + '">지우기</button></div></div>';
+    }).join('');
+    loadReads(vid, ns);
+    return vTop(vid) + '<div class="scroll">' +
+      '<div class="pad-top"><a class="btn-main big-write" href="#/v/' + vid + '/new">' + I.pen() + ' 새 공지 쓰기</a></div>' +
+      '<div class="sec-title">보낸 공지 ' + ns.length + '개</div>' +
+      '<div class="list">' + (rows || '<div class="empty">아직 보낸 공지가 없어요</div>') + '</div>' +
+      '</div>' + vNav(vid, 'notices');
+  }
+  var readsLoading = {};
+  function loadReads(vid, ns) {
+    ns.slice(0, 20).forEach(function (n) {
+      if (state.reads[n.id] != null || readsLoading[n.id]) return;
+      readsLoading[n.id] = true;
+      API.countReads(vid, n.id).then(function (c) { state.reads[n.id] = c; onData(); }).catch(function () { state.reads[n.id] = 0; });
+    });
+  }
+
+  function viewNew(vid, preview) {
+    want(vSubs(vid));
+    var d = state.draft && state.draft.vid === vid ? state.draft : { vid: vid, title: '', body: '', eventDate: '', eventTime: '', place: '', bring: '', author: '이장' };
+    if (preview) {
+      if (!state.draft) { location.hash = '#/v/' + vid + '/new'; return ''; }
+      return top('보내기 전 확인', '#/v/' + vid + '/new') + '<div class="scroll"><div class="preview-wrap">' +
+        '<span class="preview-label">주민 휴대폰에 이렇게 보여요</span>' + previewCard(d) +
+        '<button class="btn-main" data-action="send-notice" data-id="' + vid + '">' + I.check() + ' 주민들에게 보내기</button>' +
+        '<a class="btn-line" href="#/v/' + vid + '/new">고치기</a></div></div>';
+    }
+    return top('새 공지 쓰기', '#/v/' + vid) + '<div class="scroll"><form class="form" data-form="notice" data-vid="' + vid + '" novalidate>' +
+      noticeFields(d) +
+      '<div class="field"><label for="f-author">보내는 사람</label><input id="f-author" maxlength="20" value="' + esc(d.author) + '"></div>' +
+      '<button class="btn-main" type="submit">미리 보기</button></form></div>';
+  }
+
+  // ---------- 마을: 일정 ----------
+  function viewSchedule(vid) {
+    if (!loaded(Object.keys(vSubs(vid)))) return loadingView(villageName(vid));
+    var today = ymd(new Date());
+    var all = (got('s:' + vid) || []).slice().sort(function (a, b) { return (a.date + (a.time || '99')).localeCompare(b.date + (b.time || '99')); });
+    var up = all.filter(function (s) { return s.date >= today; });
+    var past = all.filter(function (s) { return s.date < today; }).reverse();
+    function row(s) {
+      return '<div class="a-row"><div class="a-row-top"><span class="a-title">' + esc(s.title) + '</span><span class="st none">' + esc(s.kind || '행사') + '</span></div>' +
+        '<span class="a-meta">' + esc(fmtDate(s.date) + (s.time ? ' ' + timeText(s.time) : '') + (s.place ? ' · ' + s.place : '')) + '</span>' +
+        (s.memo ? '<span class="a-body">' + esc(s.memo) + '</span>' : '') +
+        '<div class="a-btns"><button class="del" data-action="del-sched" data-id="' + esc(s.id) + '" data-vid="' + vid + '">지우기</button></div></div>';
+    }
+    return vTop(vid) + '<div class="scroll">' +
+      '<div class="pad-top"><a class="btn-main big-write" href="#/v/' + vid + '/sched-new">' + I.plus() + ' 일정 넣기</a></div>' +
+      '<p class="help pad">주민 앱에는 오늘부터 한 달 안의 일정이 보여요. 행사 날짜를 넣은 공지도 일정에 함께 보여요.</p>' +
+      '<div class="sec-title">다가오는 일정 ' + up.length + '개</div>' +
+      '<div class="list">' + (up.map(row).join('') || '<div class="empty">다가오는 일정이 없어요</div>') + '</div>' +
+      (past.length ? '<details class="past"><summary>지난 일정 ' + past.length + '개 보기</summary><div class="list">' + past.slice(0, 30).map(row).join('') + '</div></details>' : '') +
+      '</div>' + vNav(vid, 'schedule');
+  }
+  function viewSchedNew(vid) {
+    want(vSubs(vid));
+    return top('일정 넣기', '#/v/' + vid + '/schedule') + '<div class="scroll"><form class="form" data-form="sched" data-vid="' + vid + '" novalidate>' +
+      '<div class="field"><label for="s-title">무슨 일정인가요?</label><input id="s-title" maxlength="40" placeholder="예: 경로당 건강 체조"></div>' +
+      '<div class="field-row"><div class="field"><label for="s-date">날짜</label><input id="s-date" type="date" value="' + ymd(new Date()) + '"></div>' +
+      '<div class="field"><label for="s-time">시간 <span class="opt">(선택)</span></label><input id="s-time" type="time"></div></div>' +
+      '<div class="field"><label for="s-place">어디서 <span class="opt">(선택)</span></label><input id="s-place" maxlength="40"></div>' +
+      '<div class="field"><label for="s-kind">종류</label><select id="s-kind">' + KINDS.map(function (k) { return '<option>' + k + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="s-memo">알릴 말 <span class="opt">(선택)</span></label><textarea id="s-memo" maxlength="300" style="min-height:6rem" placeholder="예: 편한 옷을 입고 오세요"></textarea></div>' +
+      '<button class="btn-main" type="submit">' + I.check() + ' 일정 저장</button></form></div>';
+  }
+
+  // ---------- 마을: 문의 ----------
+  function viewInq(vid) {
+    if (!loaded(Object.keys(vSubs(vid)))) return loadingView(villageName(vid));
+    var q = (got('q:' + vid) || []).slice().sort(function (a, b) { return (a.done - b.done) || (b.createdAt - a.createdAt); });
+    var rows = q.map(function (x) {
+      var tel = String(x.phone || '').replace(/[^0-9+]/g, '');
+      return '<div class="a-row' + (x.done ? ' done' : '') + '"><div class="a-row-top"><span class="a-title">' + esc(x.name) + '</span>' +
+        (x.done ? '<span class="st ok">확인함</span>' : '<span class="st wait">새 문의</span>') + '</div>' +
+        '<span class="a-meta">' + esc(stamp(x.createdAt)) + '</span>' +
+        '<span class="a-body">' + esc(x.text) + '</span>' +
+        '<div class="a-btns">' + (tel ? '<a class="mini-btn" href="tel:' + esc(tel) + '">' + I.phone() + ' ' + esc(x.phone) + '</a>' : '<span class="a-meta">번호 없음</span>') +
+        (x.done ? '' : '<button data-action="inq-done" data-id="' + esc(x.id) + '" data-vid="' + vid + '">확인함</button>') +
+        '<button class="del" data-action="del-inq" data-id="' + esc(x.id) + '" data-vid="' + vid + '">지우기</button></div></div>';
+    }).join('');
+    return vTop(vid) + '<div class="scroll"><p class="help pad">주민이 "사무소에 문의"로 남긴 글이에요. 확인함을 누르면 주민 휴대폰에 "사무소 확인함"으로 보여요.</p>' +
+      '<div class="list">' + (rows || '<div class="empty">받은 문의가 없어요</div>') + '</div></div>' + vNav(vid, 'inq');
+  }
+
+  // ---------- 마을: 연락처 ----------
+  var contactRows = null;
+  function viewContacts(vid) {
+    if (!loaded(Object.keys(vSubs(vid)))) return loadingView(villageName(vid));
+    if (!state.contactsDirty || !contactRows) {
+      var v = got('v:' + vid) || {};
+      contactRows = (v.contacts && v.contacts.length ? v.contacts : [{ name: '마을 사무소', role: '마을 일, 공지 문의', phone: '' }]).map(function (c) { return { name: c.name || '', role: c.role || '', phone: c.phone || '' }; });
+    }
+    var rows = contactRows.map(function (c, i) {
+      return '<div class="group-box">' +
+        '<div class="field"><label for="c-name-' + i + '">이름</label><input id="c-name-' + i + '" data-c="name" data-i="' + i + '" maxlength="20" value="' + esc(c.name) + '" placeholder="예: 청년회 회장"></div>' +
+        '<div class="field"><label for="c-role-' + i + '">하는 일 <span class="opt">(선택)</span></label><input id="c-role-' + i + '" data-c="role" data-i="' + i + '" maxlength="30" value="' + esc(c.role) + '"></div>' +
+        '<div class="field"><label for="c-phone-' + i + '">전화번호</label><input id="c-phone-' + i + '" data-c="phone" data-i="' + i + '" type="tel" inputmode="tel" maxlength="20" value="' + esc(c.phone) + '" placeholder="예: 064-000-0000"></div>' +
+        '<div class="a-btns"><button type="button" data-action="c-up" data-i="' + i + '"' + (i ? '' : ' disabled') + '>위로</button>' +
+        '<button type="button" class="del" data-action="c-del" data-i="' + i + '">이 연락처 빼기</button></div></div>';
+    }).join('');
+    return vTop(vid) + '<div class="scroll"><form class="form" data-form="contacts" data-vid="' + vid + '" novalidate>' +
+      '<p class="help">주민 앱 "연락처" 화면에 위에서부터 순서대로 보여요.</p>' + rows +
+      '<button type="button" class="btn-line" data-action="c-add">' + I.plus() + ' 연락처 더하기</button>' +
+      '<button class="btn-main" type="submit">' + I.check() + ' 저장하기' + (state.contactsDirty ? ' (고친 내용 있음)' : '') + '</button>' +
+      '</form></div>' + vNav(vid, 'contacts');
+  }
+
+  // ---------- 전체 관리자: 마을 관리자 초대 ----------
+  function viewAdmins(vid) {
+    var m = vSubs(vid);
+    m.admins = function (cb, e) { return API.watchAdmins(cb, e); };
+    m.invites = function (cb, e) { return API.watchInvites(cb, e); };
+    want(m);
+    if (!loaded(['v:' + vid, 'admins', 'invites'])) return loadingView('관리자 초대');
+    var now = Date.now();
+    var ads = (got('admins') || []).filter(function (a) { return a.villageId === vid; });
+    var inv = (got('invites') || []).filter(function (i) { return i.villageId === vid && !i.used; });
+    var adRows = ads.map(function (a) {
+      return '<div class="a-row"><div class="a-row-top"><span class="a-title">' + esc(a.name || '이름 없음') + '</span><span class="st ok">등록됨</span></div>' +
+        '<span class="a-meta">' + (a.createdAt ? esc(stamp(a.createdAt)) + ' 등록' : '') + '</span>' +
+        '<div class="a-btns"><button class="del" data-action="del-admin" data-id="' + esc(a.id) + '" data-name="' + esc(a.name || '') + '">관리자에서 빼기</button></div></div>';
+    }).join('');
+    var invRows = inv.map(function (i) {
+      var expired = i.expiresAt < now;
+      var fresh = state.newInvite === i.id;
+      return '<div class="a-row' + (fresh ? ' fresh' : '') + '"><div class="a-row-top"><span class="a-title">' + esc(i.name) + '</span>' +
+        (expired ? '<span class="st none">기간 지남</span>' : '<span class="st wait">초대 보냄</span>') + '</div>' +
+        '<span class="a-meta">' + (expired ? '기간이 지났어요. 지우고 새로 만들어 주세요' : new Date(i.expiresAt).toLocaleDateString('ko-KR') + '까지 쓸 수 있어요') + '</span>' +
+        (expired ? '' : '<input class="link-box" readonly value="' + esc(inviteLink(i.id)) + '" aria-label="초대 링크">') +
+        '<div class="a-btns">' + (expired ? '' :
+          '<button data-action="copy-link" data-id="' + esc(i.id) + '">' + I.link() + ' 링크 복사</button>' +
+          (navigator.share ? '<button data-action="share-link" data-id="' + esc(i.id) + '" data-name="' + esc(i.name) + '">' + I.share() + ' 보내기</button>' : '')) +
+        '<button class="del" data-action="del-invite" data-id="' + esc(i.id) + '">초대 취소</button></div></div>';
+    }).join('');
+    return top(villageName(vid) + ' 관리자', '#/') + '<div class="scroll">' +
+      '<form class="form card pad-card" data-form="invite" data-vid="' + vid + '" novalidate>' +
+        '<span class="group-title">새로 초대하기</span>' +
+        '<div class="field"><label for="i-name">누구를 초대하나요?</label><input id="i-name" maxlength="30" placeholder="예: 이장 홍길동"></div>' +
+        '<button class="btn-main" type="submit">' + I.link() + ' 초대 링크 만들기</button>' +
+        '<span class="help">만든 링크를 문자나 카카오톡으로 보내 주세요. 받은 분이 휴대폰에서 링크를 누르면 등록돼요. 링크는 한 번만, 7일 안에 쓸 수 있어요.</span>' +
+      '</form>' +
+      '<div class="sec-title">보낸 초대</div><div class="list">' + (invRows || '<div class="empty">기다리는 초대가 없어요</div>') + '</div>' +
+      '<div class="sec-title">등록된 관리자</div><div class="list">' + (adRows || '<div class="empty">아직 등록된 관리자가 없어요</div>') + '</div>' +
+      '<p class="help pad"><a href="#/v/' + vid + '">이 마을 관리 화면으로 가기 ›</a></p>' +
+      '</div>';
+  }
+
+  // ---------- 말로 입력하기 ----------
+  function setMic(on) {
+    var b = app.querySelector('[data-action="mic"]');
+    if (!b) return;
+    b.classList.toggle('on', on);
+    b.querySelector('.mic-label').textContent = on ? '듣고 있어요 · 눌러서 멈추기' : '말로 입력하기';
+  }
+  function stopMic() { if (state.recog) { try { state.recog.stop(); } catch (e) { /* 무시 */ } state.recog = null; } }
+  function toggleMic(targetId) {
+    if (state.recog) { stopMic(); setMic(false); return; }
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { toast('이 휴대폰은 이 버튼을 지원하지 않아요. 키보드의 마이크 버튼을 눌러 주세요.'); return; }
+    var ta = document.getElementById(targetId);
+    var base = ta.value ? ta.value.replace(/\s*$/, '') + ' ' : '';
+    var finalText = '';
+    var r = new SR();
+    r.lang = 'ko-KR'; r.continuous = true; r.interimResults = true;
+    r.onresult = function (e) {
+      var interim = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        var t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finalText += t; else interim += t;
+      }
+      ta.value = base + finalText + interim;
+    };
+    r.onerror = function (e) { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('마이크 사용을 허용해 주세요'); };
+    r.onend = function () { if (state.recog === r) { state.recog = null; setMic(false); } };
+    try { r.start(); state.recog = r; setMic(true); } catch (e) { toast('마이크를 켜지 못했어요'); }
+  }
+
+  // ---------- 큰 확인 창 ----------
+  var pendingConfirm = null;
+  function askConfirm(msg, okLabel, onOk) {
+    pendingConfirm = onOk;
+    var box = document.createElement('div');
+    box.className = 'modal-bg';
+    box.innerHTML = '<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="m-msg"><p id="m-msg">' + esc(msg).replace(/\n/g, '<br>') + '</p>' +
+      '<button class="btn-main danger" data-action="m-ok">' + esc(okLabel) + '</button><button class="btn-line" data-action="m-cancel">취소</button></div>';
+    app.appendChild(box);
+    box.querySelector('[data-action="m-cancel"]').focus();
+  }
+  function closeConfirm() { var b = app.querySelector('.modal-bg'); if (b) b.remove(); pendingConfirm = null; }
+
+  // ---------- 화면 고르기 ----------
+  function route() { return (location.hash.replace(/^#\/?/, '') || '').split('/').filter(Boolean); }
+  var FORM_ROUTES = /^(new|sched-new|preview|admins)$/;
+  function render(fromData) {
+    var r = route();
+    if (fromData) {
+      // 글을 쓰는 화면이나 확인 창이 열려 있을 때는 그대로 둡니다
+      if (app.querySelector('.modal-bg')) return;
+      if (r[0] === 'add-village' || r[0] === 'eup' || r[0] === 'invite' || r[0] === 'login') return;
+      if (r[0] === 'v' && (FORM_ROUTES.test(r[2] || '') && r[2] !== 'admins')) return;
+      if (r[0] === 'v' && r[2] === 'contacts' && state.contactsDirty) return;
+      var f = document.activeElement;
+      if (f && app.contains(f) && /INPUT|TEXTAREA|SELECT/.test(f.tagName)) return;
+    } else { stopMic(); }
+
+    var html;
+    if (!window.API) html = loadingView();
+    else if (!state.authKnown) html = loadingView();
+    else if (r[0] === 'invite' && r[1]) html = viewInvite(r[1]);
+    else if (!state.role) html = viewLogin();
+    else if (r[0] === 'v' && r[1]) {
+      var vid = r[1];
+      if (!guardVillage(vid)) return;
+      var tab = r[2] || 'notices';
+      if (tab !== 'admins' || state.role !== 'super') want(vSubs(vid));
+      if (tab === 'new') html = viewNew(vid, false);
+      else if (tab === 'preview') html = viewNew(vid, true);
+      else if (tab === 'sched-new') html = viewSchedNew(vid);
+      else if (tab === 'schedule') html = viewSchedule(vid);
+      else if (tab === 'inq') html = viewInq(vid);
+      else if (tab === 'contacts') html = viewContacts(vid);
+      else if (tab === 'admins' && state.role === 'super') html = viewAdmins(vid);
+      else html = viewNotices(vid);
+    }
+    else if (state.role === 'village') { location.hash = '#/v/' + state.me.villageId; return; }
+    else if (r[0] === 'add-village') html = viewAddVillage();
+    else if (r[0] === 'eup') html = viewEup(r[1] === 'preview');
+    else html = viewOwnerHome();
+    if (html === '' || html == null) return;
+
+    var sc = app.querySelector('.scroll');
+    var keep = fromData && sc ? sc.scrollTop : 0;
+    app.innerHTML = html;
+    sc = app.querySelector('.scroll');
+    if (sc) sc.scrollTop = keep;
+    var t = app.querySelector('.page-title');
+    document.title = (t ? t.textContent + ' · ' : '') + '마을 관리';
+  }
+
+  window.addEventListener('hashchange', function () {
+    state.navCount++;
+    var r = route();
+    if (!(r[0] === 'v' && (r[2] === 'new' || r[2] === 'preview'))) state.draft = null;
+    if (r[0] !== 'eup') state.eupDraft = null;
+    if (!(r[0] === 'v' && r[2] === 'contacts')) { state.contactsDirty = false; contactRows = null; }
+    if (!(r[0] === 'v' && r[2] === 'admins')) state.newInvite = null;
+    // 공지 목록을 열 때마다 확인 수를 새로 셉니다
+    if (r[0] === 'v' && (!r[2] || r[2] === 'notices')) { state.reads = {}; readsLoading = {}; }
+    render();
+  });
+
+  // ---------- 눌렀을 때 ----------
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (res, rej) {
+      var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
+      try { document.execCommand('copy') ? res() : rej(); } catch (e) { rej(e); } t.remove();
+    });
+  }
+  function readContactInputs() {
+    app.querySelectorAll('[data-c]').forEach(function (el) { contactRows[+el.getAttribute('data-i')][el.getAttribute('data-c')] = el.value; });
+  }
+
+  app.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-action]');
+    if (!el) return;
+    var a = el.getAttribute('data-action'), id = el.getAttribute('data-id'), vid = el.getAttribute('data-vid') || route()[1];
+
+    if (a === 'back') {
+      e.preventDefault();
+      if (state.navCount > 0) history.back(); else location.hash = el.getAttribute('href') || '#/';
+    } else if (a === 'mic') {
+      toggleMic(el.getAttribute('data-target'));
+    } else if (a === 'm-ok') {
+      var fn = pendingConfirm; closeConfirm(); if (fn) fn();
+    } else if (a === 'm-cancel') {
+      closeConfirm();
+    } else if (a === 'logout') {
+      askConfirm('로그아웃할까요?', '로그아웃', function () { API.auth.signOut().then(function () { location.hash = '#/'; }); });
+    } else if (a === 'claim') {
+      if (state.busy) return;
+      var c = inviteCache[id];
+      state.busy = true; el.disabled = true;
+      API.claimInvite(id, c.inv).then(function () { return API.getMyAdmin(); }).then(function (me) {
+        state.busy = false; setRole(me); toast('관리자로 등록됐어요');
+        location.hash = '#/v/' + c.inv.villageId;
+      }).catch(function (err) { state.busy = false; el.disabled = false; toast(errMsg(err)); });
+    } else if (a === 'send-notice') {
+      if (state.busy || !state.draft) return;
+      state.busy = true; el.disabled = true;
+      API.addNotice(id, state.draft).then(function () {
+        state.busy = false; state.draft = null; toast('주민들에게 보냈어요'); location.hash = '#/v/' + id;
+      }).catch(function (err) { state.busy = false; el.disabled = false; toast(errMsg(err)); });
+    } else if (a === 'send-eup') {
+      if (state.busy || !state.eupDraft) return;
+      state.busy = true; el.disabled = true;
+      var d = state.eupDraft;
+      API.addNoticeMany(d.vids, d).then(function () {
+        state.busy = false; state.eupDraft = null; toast(d.vids.length + '개 마을에 보냈어요'); location.hash = '#/';
+      }).catch(function (err) { state.busy = false; el.disabled = false; toast(errMsg(err)); });
+    } else if (a === 'del-notice') {
+      var n = (got('n:' + vid) || []).find(function (x) { return x.id === id; });
+      askConfirm('"' + (n ? n.title : '') + '" 공지를 지울까요?\n주민 화면에서도 사라지고 되돌릴 수 없어요.', '공지 지우기', function () {
+        API.deleteNotice(vid, id).then(function () { toast('공지를 지웠어요'); }).catch(function (err) { toast(errMsg(err)); });
+      });
+    } else if (a === 'del-sched') {
+      askConfirm('이 일정을 지울까요?\n되돌릴 수 없어요.', '일정 지우기', function () {
+        API.deleteSchedule(vid, id).then(function () { toast('일정을 지웠어요'); }).catch(function (err) { toast(errMsg(err)); });
+      });
+    } else if (a === 'inq-done') {
+      API.setInquiryDone(vid, id).then(function () { toast('확인함으로 표시했어요'); }).catch(function (err) { toast(errMsg(err)); });
+    } else if (a === 'del-inq') {
+      askConfirm('이 문의를 지울까요?\n되돌릴 수 없어요.', '문의 지우기', function () {
+        API.deleteInquiry(vid, id).then(function () { toast('문의를 지웠어요'); }).catch(function (err) { toast(errMsg(err)); });
+      });
+    } else if (a === 'c-add' || a === 'c-del' || a === 'c-up') {
+      readContactInputs();
+      var i = +el.getAttribute('data-i');
+      if (a === 'c-add') contactRows.push({ name: '', role: '', phone: '' });
+      if (a === 'c-del') contactRows.splice(i, 1);
+      if (a === 'c-up' && i > 0) { var t = contactRows[i - 1]; contactRows[i - 1] = contactRows[i]; contactRows[i] = t; }
+      state.contactsDirty = true; render();
+      if (a === 'c-add') { var last = app.querySelector('#c-name-' + (contactRows.length - 1)); if (last) last.focus(); }
+    } else if (a === 'copy-link') {
+      copyText(inviteLink(id)).then(function () { toast('링크를 복사했어요. 문자나 카카오톡에 붙여 넣어 보내 주세요'); }, function () { toast('복사하지 못했어요. 링크를 길게 눌러 복사해 주세요'); });
+    } else if (a === 'share-link') {
+      navigator.share({ title: '마을 관리자 초대', text: el.getAttribute('data-name') + '님, 마을 앱 관리자 초대 링크예요. 휴대폰에서 눌러 주세요.', url: inviteLink(id) }).catch(function () { /* 취소 */ });
+    } else if (a === 'del-invite') {
+      askConfirm('이 초대를 취소할까요?\n보낸 링크를 더 쓸 수 없게 돼요.', '초대 취소', function () {
+        API.deleteInvite(id).then(function () { toast('초대를 취소했어요'); }).catch(function (err) { toast(errMsg(err)); });
+      });
+    } else if (a === 'del-admin') {
+      askConfirm((el.getAttribute('data-name') || '이 관리자') + '님을 관리자에서 뺄까요?\n그 휴대폰에서는 더 이상 공지를 쓸 수 없어요.', '관리자에서 빼기', function () {
+        API.removeAdmin(id).then(function () { toast('관리자에서 뺐어요'); }).catch(function (err) { toast(errMsg(err)); });
+      });
+    }
+  });
+
+  app.addEventListener('input', function (e) {
+    var f = e.target.closest('[data-form]');
+    if (!f) return;
+    var k = f.getAttribute('data-form');
+    if (k === 'contacts') { state.contactsDirty = true; }
+    if (k === 'notice') { state.draft = Object.assign(readNoticeFields(), { vid: f.getAttribute('data-vid') }); }
+  });
+
+  app.addEventListener('submit', function (e) {
+    var f = e.target.closest('[data-form]');
+    if (!f) return;
+    e.preventDefault();
+    var k = f.getAttribute('data-form'), vid = f.getAttribute('data-vid');
+    var btn = f.querySelector('[type="submit"]');
+    function busy(on) { state.busy = on; if (btn) btn.disabled = on; }
+    if (state.busy) return;
+
+    if (k === 'login') {
+      var email = val('l-email'), pw = document.getElementById('l-pw').value;
+      if (!email || !pw) { toast('이메일과 비밀번호를 넣어 주세요'); return; }
+      busy(true);
+      API.auth.signInEmail(email, pw).then(function () { busy(false); }).catch(function (err) { busy(false); toast(errMsg(err)); });
+    } else if (k === 'village') {
+      var name = val('v-name'), vidNew = val('v-id').toLowerCase();
+      if (!name) { toast('마을 이름을 써 주세요'); return; }
+      if (!/^[a-z0-9][a-z0-9-]{1,29}$/.test(vidNew)) { toast('영문 이름은 영어 소문자·숫자·빼기(-)로 2글자 이상 써 주세요'); return; }
+      if ((got('villages') || []).some(function (v) { return v.id === vidNew; })) { toast('이미 있는 영문 이름이에요'); return; }
+      busy(true);
+      API.createVillage(vidNew, name).then(function () { busy(false); toast(name + ' 마을을 만들었어요'); location.hash = '#/v/' + vidNew + '/admins'; })
+        .catch(function (err) { busy(false); toast(errMsg(err)); });
+    } else if (k === 'notice') {
+      stopMic();
+      var d = Object.assign(readNoticeFields(), { vid: vid });
+      if (!checkNotice(d)) return;
+      state.draft = d;
+      location.hash = '#/v/' + vid + '/preview';
+    } else if (k === 'eup') {
+      stopMic();
+      var ed = readNoticeFields();
+      ed.vids = Array.prototype.map.call(app.querySelectorAll('input[name="eup-v"]:checked'), function (x) { return x.value; });
+      if (!ed.vids.length) { toast('받는 마을을 하나 이상 골라 주세요'); return; }
+      if (!checkNotice(ed)) return;
+      state.eupDraft = ed;
+      location.hash = '#/eup/preview';
+    } else if (k === 'sched') {
+      var s = { title: val('s-title'), date: val('s-date'), time: val('s-time'), place: val('s-place'), kind: val('s-kind'), memo: val('s-memo') };
+      if (!s.title) { toast('무슨 일정인지 써 주세요'); return; }
+      if (!s.date) { toast('날짜를 골라 주세요'); return; }
+      busy(true);
+      API.addSchedule(vid, s).then(function () { busy(false); toast('일정을 저장했어요'); location.hash = '#/v/' + vid + '/schedule'; })
+        .catch(function (err) { busy(false); toast(errMsg(err)); });
+    } else if (k === 'contacts') {
+      readContactInputs();
+      var list = contactRows.map(function (c) { return { name: c.name.trim(), role: c.role.trim(), phone: c.phone.trim() }; }).filter(function (c) { return c.name; });
+      busy(true);
+      API.updateContacts(vid, list).then(function () { busy(false); state.contactsDirty = false; contactRows = null; toast('연락처를 저장했어요'); render(); })
+        .catch(function (err) { busy(false); toast(errMsg(err)); });
+    } else if (k === 'invite') {
+      var who = val('i-name');
+      if (!who) { toast('초대할 분의 이름을 써 주세요'); return; }
+      busy(true);
+      API.createInvite(vid, who).then(function (code) {
+        busy(false); state.newInvite = code;
+        document.getElementById('i-name').value = '';
+        document.activeElement && document.activeElement.blur && document.activeElement.blur();
+        render();
+        copyText(inviteLink(code)).then(function () { toast('초대 링크를 만들고 복사했어요. 문자나 카카오톡에 붙여 넣어 주세요'); }, function () { toast('초대 링크를 만들었어요'); });
+      }).catch(function (err) { busy(false); toast(errMsg(err)); });
+    }
+  });
+
+  // ---------- 로그인 상태 ----------
+  function setRole(me) {
+    state.me = me;
+    var u = state.user;
+    if (u && !u.anonymous && API.isOwner(u.uid)) state.role = 'super';
+    else if (me && me.role === 'super') state.role = 'super';
+    else if (me && me.role === 'village' && me.villageId) state.role = 'village';
+    else state.role = null;
+  }
+  function boot() {
+    API.auth.onChange(function (u) {
+      state.user = u;
+      want({});
+      var p = u ? API.getMyAdmin().catch(function () { return null; }) : Promise.resolve(null);
+      p.then(function (me) { setRole(me); state.authKnown = true; render(); });
+    });
+  }
+
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { /* 무시 */ }); });
+  }
+  window.addEventListener('api-error', function () {
+    app.innerHTML = top('마을 관리') + '<div class="scroll"><div class="status-box"><span class="et-title">서버에 연결하지 못했어요</span><span class="et-sub">인터넷 연결을 확인하고 다시 열어 주세요</span></div></div>';
+  });
+  if (window.API) boot(); else window.addEventListener('api-ready', boot, { once: true });
+  render();
+})();
