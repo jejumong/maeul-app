@@ -1,6 +1,6 @@
 // 앱 파일을 휴대폰에 저장해 두어, 인터넷이 잠깐 끊겨도 화면이 열리게 합니다.
 // 파일을 고쳐서 다시 올릴 때는 아래 버전 숫자를 하나 올려 주세요.
-var CACHE = 'handong-v11';
+var CACHE = 'handong-v12';
 var FILES = [
   './',
   'index.html',
@@ -49,11 +49,11 @@ self.addEventListener('fetch', function (e) {
     net.then(function (res) {
       if (res && (res.ok || res.type === 'opaque')) {
         var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        caches.open(CACHE).then(function (c) { c.put(sameOrigin ? req.url.split('?')[0] : req, copy); });
       }
       return res;
     }).catch(function () {
-      return caches.match(req).then(function (hit) { return hit || caches.match('index.html'); });
+      return caches.match(req, { ignoreSearch: true }).then(function (hit) { return hit || caches.match('index.html'); });
     })
   );
 });

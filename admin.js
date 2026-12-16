@@ -3,6 +3,7 @@
 // 마을 관리자: 초대 링크로 한 번 등록 → 자기 마을의 공지·일정·문의·연락처만 관리
 (function () {
   'use strict';
+  var APP_VERSION = '12';
 
   var app = document.getElementById('app');
   var toastEl = document.getElementById('toast');
@@ -171,7 +172,7 @@
         '<button class="btn-main" type="submit">' + I.check() + ' 로그인</button>' +
       '</form>' +
       '<div class="demo-note">이장님·마을 사무소는 로그인하지 않아요. 읍사무소에서 보내 드린 <b>초대 링크</b>를 한 번 누르면 이 휴대폰이 마을 관리자로 등록됩니다.</div>' +
-      anonNote + '</div>';
+      anonNote + '<p class="help pad ver">앱 버전 ' + APP_VERSION + '</p></div>';
   }
 
   // ---------- 초대 받기 ----------
@@ -237,7 +238,7 @@
         '</div>' +
         '<div class="sec-title">마을 ' + vs.length + '곳</div>' +
         '<div class="list">' + (cards || '<div class="empty">아직 등록한 마을이 없어요. 위의 "마을 추가"를 눌러 첫 마을을 만들어 주세요.</div>') + '</div>' +
-        '<p class="help pad">로그인: ' + esc(state.user && state.user.email) + '</p>' +
+        '<p class="help pad">로그인: ' + esc(state.user && state.user.email) + ' · 앱 버전 ' + APP_VERSION + '</p>' +
       '</div>';
   }
 
@@ -465,6 +466,7 @@
       (waitRows ? '<div class="sec-title">예약된 공지 ' + waiting.length + '개</div><div class="list">' + waitRows + '</div>' : '') +
       '<div class="sec-title">보낸 공지 ' + ns.length + '개</div>' +
       '<div class="list">' + (rows || '<div class="empty">아직 보낸 공지가 없어요</div>') + '</div>' +
+      '<p class="help pad ver">앱 버전 ' + APP_VERSION + '</p>' +
       '</div>' + vNav(vid, 'notices');
   }
   var readsLoading = {};

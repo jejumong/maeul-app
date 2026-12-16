@@ -1,6 +1,7 @@
 // 한동리 마을 앱 — 화면과 동작
 (function () {
   'use strict';
+  var APP_VERSION = '12';
 
   var C = window.HD_CONFIG || {};
   var Store = window.Store;
@@ -327,7 +328,7 @@
         '<p class="clamp2" style="color:var(--ink)">' + esc(q.text) + '</p></div>';
     }).join('') + '</div>' : '';
     return '<div class="topbar"><span class="page-title">마을 연락처</span></div>' +
-      '<div class="scroll"><div class="list" style="margin-top:1rem">' + ask + '</div>' + body + mineHtml + '</div>' + navBar('contacts');
+      '<div class="scroll"><div class="list" style="margin-top:1rem">' + ask + '</div>' + body + mineHtml + '<p class="help" style="text-align:center;margin:1rem">앱 버전 ' + APP_VERSION + '</p></div>' + navBar('contacts');
   }
 
   // ---------- 주민: 문의 쓰기 ----------
