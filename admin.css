@@ -46,3 +46,13 @@ details.past .list { margin: 0.5rem 0 0; }
 .nav a span { display: inline-flex; align-items: center; gap: 0.25rem; }
 .guide .btn-line { text-decoration: none; }
 @media (min-width: 720px) { body.admin { background: #E9E7E1; } }
+
+/* 화면 아래 고정 버튼 막대 */
+body.admin .bottombar .btn-main { min-height: 4rem; font-size: 1.3125rem; }
+body.admin .bottombar .btn-line { min-height: 3.25rem; text-decoration: none; display: flex; align-items: center; justify-content: center; }
+/* PC에서는 스크롤 막대를 보여 줘서 아래에 내용이 더 있다는 걸 알 수 있게 */
+@media (hover: hover) and (pointer: fine) {
+  body.admin .scroll { scrollbar-width: thin; scrollbar-color: #C9C5BA transparent; }
+  body.admin .scroll::-webkit-scrollbar { display: block; width: 10px; }
+  body.admin .scroll::-webkit-scrollbar-thumb { background: #C9C5BA; border-radius: 10px; }
+}

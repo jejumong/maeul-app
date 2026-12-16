@@ -584,6 +584,15 @@
     }
   });
 
+  // 연락받을 번호: 숫자만 눌러도 010-1234-5678 처럼 빼기(-)를 넣어 줍니다
+  app.addEventListener('input', function (e) {
+    if (e.target.id !== 'q-phone' || e.target.selectionStart !== e.target.value.length) return;
+    var d = e.target.value.replace(/[^0-9]/g, '').slice(0, 11), v;
+    if (/^02/.test(d)) v = d.length <= 2 ? d : d.length <= 5 ? d.slice(0, 2) + '-' + d.slice(2) : d.length <= 9 ? d.slice(0, 2) + '-' + d.slice(2, 5) + '-' + d.slice(5) : d.slice(0, 2) + '-' + d.slice(2, 6) + '-' + d.slice(6, 10);
+    else v = d.length <= 3 ? d : d.length <= 6 ? d.slice(0, 3) + '-' + d.slice(3) : d.length <= 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+    if (v !== e.target.value) e.target.value = v;
+  });
+
   app.addEventListener('submit', function (e) {
     var f = e.target.closest('[data-form]');
     if (!f) return;

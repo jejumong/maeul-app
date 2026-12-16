@@ -45,6 +45,21 @@
   function paras(t) {
     return String(t || '').split(/\n+/).filter(function (p) { return p.trim(); }).map(function (p) { return '<p>' + esc(p.trim()) + '</p>'; }).join('');
   }
+  // 숫자만 눌러도 064-783-0000, 010-1234-5678 처럼 빼기(-)를 넣어 줍니다
+  function formatPhone(v) {
+    var d = String(v || '').replace(/[^0-9]/g, '').slice(0, 11);
+    if (/^02/.test(d)) {
+      if (d.length <= 2) return d;
+      if (d.length <= 5) return d.slice(0, 2) + '-' + d.slice(2);
+      if (d.length <= 9) return d.slice(0, 2) + '-' + d.slice(2, 5) + '-' + d.slice(5);
+      return d.slice(0, 2) + '-' + d.slice(2, 6) + '-' + d.slice(6, 10);
+    }
+    if (/^1[5-9]/.test(d) && d.length <= 8) return d.length <= 4 ? d : d.slice(0, 4) + '-' + d.slice(4);
+    if (d.length <= 3) return d;
+    if (d.length <= 6) return d.slice(0, 3) + '-' + d.slice(3);
+    if (d.length <= 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+    return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+  }
   function val(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
   var toastTimer;
   function toast(msg) {
@@ -111,6 +126,9 @@
   }
 
   // ---------- 공통 조각 ----------
+  // 화면 아래에 늘 보이는 버튼 막대 (아래로 내리지 않아도 버튼이 보이게)
+  function bar(inner) { return '<div class="bottombar">' + inner + '</div>'; }
+  function submitBtn(formId, label) { return '<button class="btn-main" type="submit" form="' + formId + '">' + label + '</button>'; }
   function top(title, backHref, right) {
     return '<div class="admin-top">' +
       (backHref ? '<a class="pill-btn back" href="' + backHref + '" data-action="back">' + I.back() + ' 뒤로</a>' : '') +
@@ -224,12 +242,11 @@
 
   function viewAddVillage() {
     want({ villages: villagesSub });
-    return top('마을 추가', '#/') + '<div class="scroll"><form class="form" data-form="village" novalidate>' +
+    return top('마을 추가', '#/') + '<div class="scroll"><form class="form" id="frm-village" data-form="village" novalidate>' +
       '<div class="field"><label for="v-name">마을 이름</label><input id="v-name" maxlength="20" placeholder="예: 한동리"></div>' +
       '<div class="field"><label for="v-id">영문 이름 (주소에 쓰임)</label><input id="v-id" maxlength="30" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="예: handong">' +
         '<span class="help">영어 소문자·숫자·빼기(-)만 쓸 수 있어요. 한 번 정하면 바꿀 수 없어요.<br>주민 앱 주소: …/?v=<b>영문이름</b></span></div>' +
-      '<button class="btn-main" type="submit">' + I.check() + ' 마을 만들기</button>' +
-    '</form></div>';
+    '</form></div>' + bar(submitBtn('frm-village', I.check() + ' 마을 만들기'));
   }
 
   // ---------- 전체 관리자: 읍 전체 공지 ----------
@@ -243,18 +260,18 @@
       var names = vs.filter(function (v) { return d.vids.indexOf(v.id) >= 0; }).map(function (v) { return v.name; }).join(', ');
       return top('보내기 전 확인', '#/eup') + '<div class="scroll"><div class="preview-wrap">' +
         '<span class="preview-label">받는 마을 (' + d.vids.length + '곳): ' + esc(names) + '</span>' +
-        previewCard(d) +
-        '<button class="btn-main" data-action="send-eup">' + I.check() + ' ' + d.vids.length + '개 마을에 보내기</button>' +
-        '<a class="btn-line" href="#/eup">고치기</a></div></div>';
+        previewCard(d) + '</div></div>' +
+        bar('<button class="btn-main" data-action="send-eup">' + I.check() + ' ' + d.vids.length + '개 마을에 보내기</button>' +
+        '<a class="btn-line" href="#/eup">고치기</a>');
     }
     var boxes = vs.map(function (v) {
       return '<label class="chk"><input type="checkbox" name="eup-v" value="' + esc(v.id) + '"' + (d.vids.indexOf(v.id) >= 0 ? ' checked' : '') + '> ' + esc(v.name) + '</label>';
     }).join('');
-    return top('읍 전체 공지', '#/') + '<div class="scroll"><form class="form" data-form="eup" novalidate>' +
+    return top('읍 전체 공지', '#/') + '<div class="scroll"><form class="form" id="frm-eup" data-form="eup" novalidate>' +
       '<div class="group-box"><span class="group-title">받는 마을</span><div class="chk-grid">' + (boxes || '<span class="help">마을을 먼저 추가해 주세요</span>') + '</div></div>' +
       noticeFields(d) +
       '<div class="field"><label for="f-author">보내는 곳</label><input id="f-author" maxlength="20" value="' + esc(d.author) + '"></div>' +
-      '<button class="btn-main" type="submit">미리 보기</button></form></div>';
+      '</form></div>' + bar(submitBtn('frm-eup', '다음: 확인하고 보내기 ' + I.chev()));
   }
 
   // ---------- 공지 입력 칸 (마을 공지·읍 공지 함께 씀) ----------
@@ -339,14 +356,14 @@
     if (preview) {
       if (!state.draft) { location.hash = '#/v/' + vid + '/new'; return ''; }
       return top('보내기 전 확인', '#/v/' + vid + '/new') + '<div class="scroll"><div class="preview-wrap">' +
-        '<span class="preview-label">주민 휴대폰에 이렇게 보여요</span>' + previewCard(d) +
-        '<button class="btn-main" data-action="send-notice" data-id="' + vid + '">' + I.check() + ' 주민들에게 보내기</button>' +
-        '<a class="btn-line" href="#/v/' + vid + '/new">고치기</a></div></div>';
+        '<span class="preview-label">주민 휴대폰에 이렇게 보여요</span>' + previewCard(d) + '</div></div>' +
+        bar('<button class="btn-main" data-action="send-notice" data-id="' + vid + '">' + I.check() + ' 주민들에게 보내기</button>' +
+        '<a class="btn-line" href="#/v/' + vid + '/new">고치기</a>');
     }
-    return top('새 공지 쓰기', '#/v/' + vid) + '<div class="scroll"><form class="form" data-form="notice" data-vid="' + vid + '" novalidate>' +
+    return top('새 공지 쓰기', '#/v/' + vid) + '<div class="scroll"><form class="form" id="frm-notice" data-form="notice" data-vid="' + vid + '" novalidate>' +
       noticeFields(d) +
       '<div class="field"><label for="f-author">보내는 사람</label><input id="f-author" maxlength="20" value="' + esc(d.author) + '"></div>' +
-      '<button class="btn-main" type="submit">미리 보기</button></form></div>';
+      '</form></div>' + bar(submitBtn('frm-notice', '다음: 확인하고 보내기 ' + I.chev()));
   }
 
   // ---------- 마을: 일정 ----------
@@ -372,14 +389,14 @@
   }
   function viewSchedNew(vid) {
     want(vSubs(vid));
-    return top('일정 넣기', '#/v/' + vid + '/schedule') + '<div class="scroll"><form class="form" data-form="sched" data-vid="' + vid + '" novalidate>' +
+    return top('일정 넣기', '#/v/' + vid + '/schedule') + '<div class="scroll"><form class="form" id="frm-sched" data-form="sched" data-vid="' + vid + '" novalidate>' +
       '<div class="field"><label for="s-title">무슨 일정인가요?</label><input id="s-title" maxlength="40" placeholder="예: 경로당 건강 체조"></div>' +
       '<div class="field-row"><div class="field"><label for="s-date">날짜</label><input id="s-date" type="date" value="' + ymd(new Date()) + '"></div>' +
       '<div class="field"><label for="s-time">시간 <span class="opt">(선택)</span></label><input id="s-time" type="time"></div></div>' +
       '<div class="field"><label for="s-place">어디서 <span class="opt">(선택)</span></label><input id="s-place" maxlength="40"></div>' +
       '<div class="field"><label for="s-kind">종류</label><select id="s-kind">' + KINDS.map(function (k) { return '<option>' + k + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label for="s-memo">알릴 말 <span class="opt">(선택)</span></label><textarea id="s-memo" maxlength="300" style="min-height:6rem" placeholder="예: 편한 옷을 입고 오세요"></textarea></div>' +
-      '<button class="btn-main" type="submit">' + I.check() + ' 일정 저장</button></form></div>';
+      '</form></div>' + bar(submitBtn('frm-sched', I.check() + ' 일정 저장하기'));
   }
 
   // ---------- 마을: 문의 ----------
@@ -416,11 +433,10 @@
         '<div class="a-btns"><button type="button" data-action="c-up" data-i="' + i + '"' + (i ? '' : ' disabled') + '>위로</button>' +
         '<button type="button" class="del" data-action="c-del" data-i="' + i + '">이 연락처 빼기</button></div></div>';
     }).join('');
-    return vTop(vid) + '<div class="scroll"><form class="form" data-form="contacts" data-vid="' + vid + '" novalidate>' +
+    return vTop(vid) + '<div class="scroll"><form class="form" id="frm-contacts" data-form="contacts" data-vid="' + vid + '" novalidate>' +
       '<p class="help">주민 앱 "연락처" 화면에 위에서부터 순서대로 보여요.</p>' + rows +
       '<button type="button" class="btn-line" data-action="c-add">' + I.plus() + ' 연락처 더하기</button>' +
-      '<button class="btn-main" type="submit">' + I.check() + ' 저장하기' + (state.contactsDirty ? ' (고친 내용 있음)' : '') + '</button>' +
-      '</form></div>' + vNav(vid, 'contacts');
+      '</form></div>' + bar(submitBtn('frm-contacts', I.check() + ' 연락처 저장하기' + (state.contactsDirty ? ' (고친 내용 있음)' : ''))) + vNav(vid, 'contacts');
   }
 
   // ---------- 전체 관리자: 마을 관리자 초대 ----------
@@ -658,7 +674,14 @@
     var f = e.target.closest('[data-form]');
     if (!f) return;
     var k = f.getAttribute('data-form');
-    if (k === 'contacts') { state.contactsDirty = true; }
+    if (k === 'contacts') {
+      state.contactsDirty = true;
+      if (e.target.getAttribute('data-c') === 'phone') {
+        var atEnd = e.target.selectionStart === e.target.value.length;
+        var nv = formatPhone(e.target.value);
+        if (nv !== e.target.value && atEnd) e.target.value = nv;
+      }
+    }
     if (k === 'notice') { state.draft = Object.assign(readNoticeFields(), { vid: f.getAttribute('data-vid') }); }
   });
 
@@ -667,7 +690,7 @@
     if (!f) return;
     e.preventDefault();
     var k = f.getAttribute('data-form'), vid = f.getAttribute('data-vid');
-    var btn = f.querySelector('[type="submit"]');
+    var btn = f.querySelector('[type="submit"]') || (f.id && document.querySelector('[form="' + f.id + '"]'));
     function busy(on) { state.busy = on; if (btn) btn.disabled = on; }
     if (state.busy) return;
 
