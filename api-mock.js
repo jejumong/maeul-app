@@ -38,8 +38,14 @@
     addNotice: function (vid, n) { var o = Object.assign({}, n, { vid: vid, createdAt: Date.now(), publishAt: n.publishAt || Date.now() }); delete o.vids; db.notices[id()] = o; save(); return later(); },
     addNoticeMany: function (vids, n) { vids.forEach(function (v) { var o = Object.assign({}, n, { vid: v, createdAt: Date.now(), publishAt: n.publishAt || Date.now() }); delete o.vids; db.notices[id()] = o; }); save(); return later(); },
     deleteNotice: function (vid, nid) { delete db.notices[nid]; save(); return later(); },
-    markRead: function (vid, nid) { return ensureAnon().then(function (uid) { db.reads[nid + '/' + uid] = { at: Date.now() }; save(); }); },
-    countReads: function (vid, nid) { return later(Object.keys(db.reads).filter(function (k) { return k.indexOf(nid + '/') === 0; }).length); },
+    updateNotice: function (vid, nid, n) {
+      var o = db.notices[nid]; if (!o) return Promise.reject({ code: 'not-found' });
+      ['title', 'body', 'author', 'eventDate', 'eventTime', 'place', 'bring'].forEach(function (k) { o[k] = n[k] || ''; });
+      o.publishAt = n.publishAt && n.publishAt > Date.now() ? n.publishAt : Date.now();
+      o.updatedAt = Date.now(); o.rev = (o.rev || 0) + 1; save(); return later();
+    },
+    markRead: function (vid, nid, rev) { return ensureAnon().then(function (uid) { db.reads[nid + '/' + uid + '_' + (rev || 0)] = { at: Date.now(), rev: rev || 0 }; save(); }); },
+    countReads: function (vid, nid, rev) { return later(Object.keys(db.reads).filter(function (k) { return k.indexOf(nid + '/') === 0 && (db.reads[k].rev || 0) === (rev || 0); }).length); },
 
     watchSchedule: function (vid, cb) { return watch(function () { cb(vals(db.schedule).filter(function (s) { return s.vid === vid; })); }); },
     addSchedule: function (vid, s) { db.schedule[id()] = Object.assign({ kind: '행사', memo: '' }, s, { vid: vid, createdAt: Date.now() }); save(); return later(); },

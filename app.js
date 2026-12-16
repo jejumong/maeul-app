@@ -1,7 +1,7 @@
 // 한동리 마을 앱 — 화면과 동작
 (function () {
   'use strict';
-  var APP_VERSION = '13';
+  var APP_VERSION = '14';
 
   var C = window.HD_CONFIG || {};
   var Store = window.Store;
@@ -212,7 +212,7 @@
     if (n) {
       var read = Store.isRead(n.id);
       card = '<section class="card notice-card" aria-label="가장 최근 공지">' +
-        '<a class="tagrow preview-link" href="#/notice/' + esc(n.id) + '"><span class="tag' + (read ? ' read' : '') + '">' + (read ? '공지' : '새 공지') + '</span><span class="time">' + esc(stampText(n.createdAt)) + '</span></a>' +
+        '<a class="tagrow preview-link" href="#/notice/' + esc(n.id) + '"><span class="tag' + (read ? ' read' : '') + '">' + (read ? '공지' : newLabel(n)) + '</span><span class="time">' + esc(stampText(n.createdAt)) + '</span></a>' +
         '<a class="n-title" href="#/notice/' + esc(n.id) + '">' + esc(n.title) + ' ›</a>' +
         '<a class="clamp3 preview-link" href="#/notice/' + esc(n.id) + '">' + esc(n.body.replace(/\n\s*\n/g, ' ').replace(/\n/g, ' ')) + '</a>' +
         '<a class="more-link" href="#/notice/' + esc(n.id) + '">전체 내용 보기 ›</a>' +
@@ -369,7 +369,7 @@
       '<div class="scroll">' +
         '<header class="d-head">' +
           '<h1 class="d-title">' + esc(n.title) + '</h1>' +
-          '<div class="d-meta">' + (read ? '' : '<span class="tag">새 공지</span>') + esc(stampText(n.createdAt)) + ' · ' + esc(n.author || C.authorName || '이장') + '</div>' +
+          '<div class="d-meta">' + (read ? '' : '<span class="tag">' + newLabel(n) + '</span>') + esc(stampText(n.createdAt)) + (n.rev ? ' (고침)' : '') + ' · ' + esc(n.author || C.authorName || '이장') + '</div>' +
           speakBtn(n.id) +
         '</header>' +
         '<section class="card d-body"><span class="d-label">공지 내용</span>' + paras(n.body) + '</section>' +
@@ -377,6 +377,7 @@
       '</div>' +
       '<div class="bottombar">' + readBtn(n.id) + '</div>';
   }
+  function newLabel(n) { return n && n.rev ? '고친 공지' : '새 공지'; }
   function readBtn(id) {
     return Store.isRead(id) ?
       '<button class="btn-main done" disabled>' + I.check() + ' 확인했어요</button>' :
@@ -390,7 +391,7 @@
       var read = Store.isRead(n.id);
       return '<a class="row" href="#/notice/' + esc(n.id) + '"><span class="row-main">' +
         '<span class="row-sub">' + esc(stampText(n.createdAt)) + (read ? ' · 확인함' : '') + '</span>' +
-        '<span class="row-title">' + (read ? '' : '<span class="tag" style="font-size:.9375rem;padding:.125rem .5rem;margin-right:.375rem;vertical-align:middle">새</span>') + esc(n.title) + '</span>' +
+        '<span class="row-title">' + (read ? '' : '<span class="tag" style="font-size:.9375rem;padding:.125rem .5rem;margin-right:.375rem;vertical-align:middle">' + (n.rev ? '고침' : '새') + '</span>') + esc(n.title) + '</span>' +
         '<p class="clamp2">' + esc(n.body.replace(/\s+/g, ' ')) + '</p>' +
         '</span><span class="row-chev">' + I.chev() + '</span></a>';
     }).join('') + '</div>' : '<div class="empty" style="margin-top:1rem">아직 공지가 없어요</div>';
@@ -610,7 +611,8 @@
     lsSet('hd.askPhone', q.phone);
     Store.addInquiry(q).then(function () {
       toast('문의를 남겼어요. 사무소에서 확인하고 연락드려요.');
-      location.hash = '#/contacts';
+      // 연락처 화면에서 왔으면 그 화면으로 되돌아갑니다 (쓰기 화면이 뒤로 가기 기록에 남지 않게)
+      if (state.navCount > 0) history.back(); else location.replace('#/contacts');
     }).catch(function () {
       if (btn) { btn.disabled = false; btn.lastChild.textContent = ' 문의 보내기'; }
       toast('보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.');

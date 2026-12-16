@@ -3,7 +3,7 @@
 // 마을 관리자: 초대 링크로 한 번 등록 → 자기 마을의 공지·일정·문의·연락처만 관리
 (function () {
   'use strict';
-  var APP_VERSION = '13';
+  var APP_VERSION = '14';
 
   var app = document.getElementById('app');
   var toastEl = document.getElementById('toast');
@@ -203,7 +203,7 @@
     }
     var vid = c.inv.villageId;
     want({ ['v:' + vid]: function (cb, e) { return API.watchVillage(vid, cb, e); } });
-    if (state.me && state.me.villageId === vid) { location.hash = '#/v/' + vid; return ''; }
+    if (state.me && state.me.villageId === vid) { redirect('#/v/' + vid); return ''; }
     return top('초대 받기') + '<div class="scroll"><div class="guide card">' +
       '<h2>' + esc(villageName(vid)) + ' 관리자로 등록할까요?</h2>' +
       '<p>등록하면 이 휴대폰에서 공지를 쓰고, 일정을 넣고, 주민 문의를 볼 수 있어요.</p>' +
@@ -258,7 +258,7 @@
     var vs = got('villages') || [];
     var d = state.eupDraft || { vids: vs.map(function (v) { return v.id; }), title: '', body: '', author: '구좌읍사무소', eventDate: '', eventTime: '', place: '', bring: '' };
     if (preview) {
-      if (!state.eupDraft) { location.hash = '#/eup'; return ''; }
+      if (!state.eupDraft) { redirect('#/eup'); return ''; }
       var names = vs.filter(function (v) { return d.vids.indexOf(v.id) >= 0; }).map(function (v) { return v.name; }).join(', ');
       return top('등록 전 확인', '#/eup') + '<div class="scroll"><div class="preview-wrap">' +
         '<span class="preview-label">받는 마을 (' + d.vids.length + '곳): ' + esc(names) + '</span>' +
@@ -357,7 +357,7 @@
   }
 
   // ---------- 언제 등록할까요? (바로 / 예약) ----------
-  function pubBox() {
+  function pubBox(editing) {
     var p = state.pub;
     var later = p.mode === 'later';
     return '<div class="group-box when-box"><span class="group-title">언제 등록할까요?</span>' +
@@ -366,7 +366,7 @@
       (later ? '<span class="label">등록할 날짜</span>' + datePick('pub', p.date, false, true) +
         '<span class="label">등록할 시간</span>' + timePick('pubt', p.time, false) +
         '<span class="help">정한 시간이 되면 주민 앱에 공지가 나타나요. 그 전에는 주민에게 보이지 않아요.</span>'
-        : '<span class="help">등록하기를 누르면 바로 주민 앱에 나타나요.</span>') +
+        : '<span class="help">' + (editing ? '등록하기를 누르면 고친 내용이 바로 주민 앱 맨 위에 다시 나타나요.' : '등록하기를 누르면 바로 주민 앱에 나타나요.') + '</span>') +
       '</div>';
   }
   function keepPub() {
@@ -416,13 +416,13 @@
     if (d.eventTime && !d.eventDate) { toast('행사 날짜도 골라 주세요'); return false; }
     return true;
   }
-  function previewCard(d) {
+  function previewCard(d, editing) {
     var facts = '';
     if (d.eventDate) facts += '<div class="fact"><span class="fact-txt"><span class="fact-k">언제</span><span class="fact-v">' + esc(fmtDate(d.eventDate) + (d.eventTime ? ' ' + timeText(d.eventTime) : '')) + '</span></span></div>';
     if (d.place) facts += '<div class="fact"><span class="fact-txt"><span class="fact-k">어디서</span><span class="fact-v">' + esc(d.place) + '</span></span></div>';
     if (d.bring) facts += '<div class="fact"><span class="fact-txt"><span class="fact-k">준비물</span><span class="fact-v">' + esc(d.bring) + '</span></span></div>';
     return '<div class="preview-card"><div class="card pv">' +
-      '<span class="tag">새 공지</span><h3 class="pv-title">' + esc(d.title) + '</h3>' +
+      '<span class="tag">' + (editing ? '고친 공지' : '새 공지') + '</span><h3 class="pv-title">' + esc(d.title) + '</h3>' +
       '<div class="pv-body">' + paras(d.body) + '</div>' + facts +
       '<span class="a-meta">보내는 사람: ' + esc(d.author || '이장') + '</span></div></div>';
   }
@@ -431,7 +431,7 @@
   function guardVillage(vid) {
     if (state.role === 'super') return true;
     if (state.role === 'village' && state.me.villageId === vid) return true;
-    location.hash = state.role === 'village' ? '#/v/' + state.me.villageId : '#/';
+    redirect(state.role === 'village' ? '#/v/' + state.me.villageId : '#/');
     return false;
   }
   function vTop(vid) {
@@ -453,9 +453,10 @@
       return '<div class="a-row' + (isWait ? ' wait-row' : '') + '"><div class="a-row-top"><span class="a-title">' + esc(n.title) + '</span>' +
         (isWait ? '<span class="st wait">예약</span>' : '<span class="reads">확인<b>' + (r == null ? '…' : r + '명') + '</b></span>') + '</div>' +
         (isWait ? '<span class="a-meta strong">' + esc(whenText(at(n))) + '에 등록돼요</span>' : '') +
-        '<span class="a-meta">' + (isWait ? '' : esc(stamp(at(n))) + ' · ') + esc(n.author || '이장') + (n.eventDate ? ' · 행사 ' + esc(fmtDate(n.eventDate)) : '') + '</span>' +
+        '<span class="a-meta">' + (isWait ? '' : esc(stamp(at(n))) + (n.rev ? ' (' + n.rev + '번 고침)' : '') + ' · ') + esc(n.author || '이장') + (n.eventDate ? ' · 행사 ' + esc(fmtDate(n.eventDate)) : '') + '</span>' +
         '<span class="a-body clamp2">' + esc(n.body) + '</span>' +
-        '<div class="a-btns"><button class="del" data-action="del-notice" data-id="' + esc(n.id) + '">' + (isWait ? '예약 취소' : '지우기') + '</button></div></div>';
+        '<div class="a-btns"><a class="mini-btn strong" href="#/v/' + vid + '/edit/' + esc(n.id) + '">' + I.pen() + ' 고치기</a>' +
+        '<button class="del" data-action="del-notice" data-id="' + esc(n.id) + '">' + (isWait ? '예약 취소' : '지우기') + '</button></div></div>';
     }
     var rows = ns.map(function (n) { return row(n, false); }).join('');
     var waitRows = waiting.map(function (n) { return row(n, true); }).join('');
@@ -474,21 +475,36 @@
     ns.slice(0, 20).forEach(function (n) {
       if (state.reads[n.id] != null || readsLoading[n.id]) return;
       readsLoading[n.id] = true;
-      API.countReads(vid, n.id).then(function (c) { state.reads[n.id] = c; onData(); }).catch(function () { state.reads[n.id] = 0; });
+      API.countReads(vid, n.id, n.rev || 0).then(function (c) { state.reads[n.id] = c; onData(); }).catch(function () { state.reads[n.id] = 0; });
     });
   }
 
+  // 공지 고치기: 보낸 공지의 내용을 불러와서 같은 화면에서 고칩니다
+  function viewEdit(vid, nid) {
+    want(vSubs(vid));
+    if (!(state.draft && state.draft.editId === nid)) {
+      if (!loaded(['n:' + vid])) return loadingView('공지 고치기');
+      var n = (got('n:' + vid) || []).find(function (x) { return x.id === nid; });
+      if (!n) return top('공지 고치기', '#/v/' + vid) + '<div class="scroll"><div class="empty" style="margin-top:1rem">지워졌거나 없는 공지예요</div></div>';
+      state.draft = { vid: vid, editId: nid, title: n.title || '', body: n.body || '', eventDate: n.eventDate || '', eventTime: n.eventTime || '', place: n.place || '', bring: n.bring || '', author: n.author || '이장' };
+    }
+    return viewNew(vid, false);
+  }
   function viewNew(vid, preview) {
     want(vSubs(vid));
     var d = state.draft && state.draft.vid === vid ? state.draft : { vid: vid, title: '', body: '', eventDate: '', eventTime: '', place: '', bring: '', author: '이장' };
+    var editing = !!d.editId;
+    var formHref = '#/v/' + vid + (editing ? '/edit/' + d.editId : '/new');
     if (preview) {
-      if (!state.draft) { location.hash = '#/v/' + vid + '/new'; return ''; }
-      return top('등록 전 확인', '#/v/' + vid + '/new') + '<div class="scroll"><div class="preview-wrap">' +
-        '<span class="preview-label">주민 휴대폰에 이렇게 보여요</span>' + previewCard(d) + pubBox() + '</div></div>' +
+      if (!state.draft) { redirect('#/v/' + vid + '/new'); return ''; }
+      return top(editing ? '고친 공지 확인' : '등록 전 확인', formHref) + '<div class="scroll"><div class="preview-wrap">' +
+        '<span class="preview-label">주민 휴대폰에 이렇게 보여요</span>' + previewCard(d, editing) + pubBox(editing) + '</div></div>' +
         bar('<button class="btn-main" data-action="send-notice" data-id="' + vid + '">' + I.check() + ' 등록하기</button>' +
-        '<a class="btn-line" href="#/v/' + vid + '/new">고치기</a>');
+        '<a class="btn-line" href="' + formHref + '">고치기</a>');
     }
-    return top('새 공지 쓰기', '#/v/' + vid) + '<div class="scroll"><form class="form" id="frm-notice" data-form="notice" data-vid="' + vid + '" novalidate>' +
+    return top(editing ? '공지 고치기' : '새 공지 쓰기', '#/v/' + vid) + '<div class="scroll">' +
+      (editing ? '<p class="demo-note">고친 뒤 등록하면 주민 앱 맨 위에 <b>"고친 공지"</b>로 다시 나타나고, 주민들은 다시 "확인했어요"를 누르게 돼요.</p>' : '') +
+      '<form class="form" id="frm-notice" data-form="notice" data-vid="' + vid + '" novalidate>' +
       noticeFields(d) +
       '<div class="field"><label for="f-author">보내는 사람</label><input id="f-author" maxlength="20" value="' + esc(d.author) + '"></div>' +
       '</form></div>' + bar(submitBtn('frm-notice', I.check() + ' 확인'));
@@ -650,9 +666,30 @@
   }
   function closeConfirm() { var b = app.querySelector('.modal-bg'); if (b) b.remove(); pendingConfirm = null; }
 
+  // ---------- 화면 이동 (뒤로 가기가 꼬이지 않게) ----------
+  // 지나온 화면을 기억해 두었다가, 저장·등록 뒤에는 앞서 있던 화면으로 "되돌아가고",
+  // 쓸모없어진 화면(확인 화면 등)은 기록에서 지웁니다.
+  function norm(h) { h = h || '#/'; if (h === '#' || h === '') h = '#/'; return h.replace(/\/notices$/, ''); }
+  var stack = [norm(location.hash)], replacing = false, goingTo = null;
+  function redirect(h) { replacing = true; location.replace(h); }
+  function goTo(h) {
+    var t = norm(h);
+    for (var i = stack.length - 2; i >= 0; i--) {
+      if (stack[i] === t) { goingTo = i; history.go(i - (stack.length - 1)); return; }
+    }
+    location.hash = h;
+  }
+  function trackNav() {
+    var h = norm(location.hash);
+    if (goingTo != null) { stack.length = goingTo + 1; stack[goingTo] = h; goingTo = null; }
+    else if (replacing) { stack[stack.length - 1] = h; replacing = false; }
+    else if (stack.length > 1 && stack[stack.length - 2] === h) stack.pop();
+    else if (stack[stack.length - 1] !== h) stack.push(h);
+  }
+
   // ---------- 화면 고르기 ----------
   function route() { return (location.hash.replace(/^#\/?/, '') || '').split('/').filter(Boolean); }
-  var FORM_ROUTES = /^(new|sched-new|preview|admins)$/;
+  var FORM_ROUTES = /^(new|edit|sched-new|preview|admins)$/;
   function render(fromData) {
     var r = route();
     if (fromData) {
@@ -675,7 +712,8 @@
       if (!guardVillage(vid)) return;
       var tab = r[2] || 'notices';
       if (tab !== 'admins' || state.role !== 'super') want(vSubs(vid));
-      if (tab === 'new') html = viewNew(vid, false);
+      if (tab === 'new') { if (state.draft && state.draft.editId) state.draft = null; html = viewNew(vid, false); }
+      else if (tab === 'edit' && r[3]) html = viewEdit(vid, r[3]);
       else if (tab === 'preview') html = viewNew(vid, true);
       else if (tab === 'sched-new') html = viewSchedNew(vid);
       else if (tab === 'schedule') html = viewSchedule(vid);
@@ -684,7 +722,7 @@
       else if (tab === 'admins' && state.role === 'super') html = viewAdmins(vid);
       else html = viewNotices(vid);
     }
-    else if (state.role === 'village') { location.hash = '#/v/' + state.me.villageId; return; }
+    else if (state.role === 'village') { redirect('#/v/' + state.me.villageId);  return; }
     else if (r[0] === 'add-village') html = viewAddVillage();
     else if (r[0] === 'eup') html = viewEup(r[1] === 'preview');
     else html = viewOwnerHome();
@@ -701,8 +739,9 @@
 
   window.addEventListener('hashchange', function () {
     state.navCount++;
+    trackNav();
     var r = route();
-    if (!(r[0] === 'v' && (r[2] === 'new' || r[2] === 'preview'))) state.draft = null;
+    if (!(r[0] === 'v' && (r[2] === 'new' || r[2] === 'edit' || r[2] === 'preview'))) state.draft = null;
     if (r[0] !== 'eup') state.eupDraft = null;
     if (!(r[0] === 'v' && r[2] === 'contacts')) { state.contactsDirty = false; contactRows = null; }
     if (!(r[0] === 'v' && r[2] === 'admins')) state.newInvite = null;
@@ -730,7 +769,7 @@
 
     if (a === 'back') {
       e.preventDefault();
-      if (state.navCount > 0) history.back(); else location.hash = el.getAttribute('href') || '#/';
+      goTo(el.getAttribute('href') || '#/');
     } else if (a === 'mic') {
       toggleMic(el.getAttribute('data-target'));
     } else if (a === 'pick-day') {
@@ -755,17 +794,20 @@
       state.busy = true; el.disabled = true;
       API.claimInvite(id, c.inv).then(function () { return API.getMyAdmin(); }).then(function (me) {
         state.busy = false; setRole(me); toast('관리자로 등록됐어요');
-        location.hash = '#/v/' + c.inv.villageId;
+        redirect('#/v/' + c.inv.villageId);
       }).catch(function (err) { state.busy = false; el.disabled = false; toast(errMsg(err)); });
     } else if (a === 'send-notice') {
       if (state.busy || !state.draft) return;
       var at = pubTime(); if (at == null) return;
       state.busy = true; el.disabled = true;
       var later = state.pub.mode === 'later';
-      API.addNotice(id, Object.assign({}, state.draft, { publishAt: later ? at : 0 })).then(function () {
+      var dr = Object.assign({}, state.draft, { publishAt: later ? at : 0 });
+      var editId = dr.editId; delete dr.editId; delete dr.vid;
+      (editId ? API.updateNotice(id, editId, dr) : API.addNotice(id, dr)).then(function () {
         state.busy = false; state.draft = null;
-        toast(later ? whenText(at) + '에 등록되도록 예약했어요' : '주민 앱에 등록했어요');
-        location.hash = '#/v/' + id;
+        if (editId) { delete state.reads[editId]; delete readsLoading[editId]; }
+        toast(later ? whenText(at) + '에 ' + (editId ? '다시 알리도록' : '등록되도록') + ' 예약했어요' : (editId ? '고친 공지를 주민 앱에 다시 알렸어요' : '주민 앱에 등록했어요'));
+        goTo('#/v/' + id);
       }).catch(function (err) { state.busy = false; el.disabled = false; toast(errMsg(err)); });
     } else if (a === 'send-eup') {
       if (state.busy || !state.eupDraft) return;
@@ -776,7 +818,7 @@
       API.addNoticeMany(d.vids, d).then(function () {
         state.busy = false; state.eupDraft = null;
         toast(later2 ? d.vids.length + '개 마을에 ' + whenText(at2) + ' 등록 예약' : d.vids.length + '개 마을에 등록했어요');
-        location.hash = '#/';
+        goTo('#/');
       }).catch(function (err) { state.busy = false; el.disabled = false; toast(errMsg(err)); });
     } else if (a === 'del-notice') {
       var n = (got('n:' + vid) || []).find(function (x) { return x.id === id; });
@@ -841,7 +883,7 @@
         if (nv !== e.target.value && atEnd) e.target.value = nv;
       }
     }
-    if (k === 'notice') { state.draft = Object.assign(readNoticeFields(), { vid: f.getAttribute('data-vid') }); }
+    if (k === 'notice') { state.draft = Object.assign(readNoticeFields(), { vid: f.getAttribute('data-vid'), editId: state.draft && state.draft.editId }); }
   });
 
   app.addEventListener('submit', function (e) {
@@ -864,11 +906,11 @@
       if (!/^[a-z0-9][a-z0-9-]{1,29}$/.test(vidNew)) { toast('영문 이름은 영어 소문자·숫자·빼기(-)로 2글자 이상 써 주세요'); return; }
       if ((got('villages') || []).some(function (v) { return v.id === vidNew; })) { toast('이미 있는 영문 이름이에요'); return; }
       busy(true);
-      API.createVillage(vidNew, name).then(function () { busy(false); toast(name + ' 마을을 만들었어요'); location.hash = '#/v/' + vidNew + '/admins'; })
+      API.createVillage(vidNew, name).then(function () { busy(false); toast(name + ' 마을을 만들었어요'); redirect('#/v/' + vidNew + '/admins'); })
         .catch(function (err) { busy(false); toast(errMsg(err)); });
     } else if (k === 'notice') {
       stopMic();
-      var d = Object.assign(readNoticeFields(), { vid: vid });
+      var d = Object.assign(readNoticeFields(), { vid: vid, editId: state.draft && state.draft.editId });
       if (!checkNotice(d)) return;
       state.draft = d;
       resetPub();
@@ -887,7 +929,7 @@
       if (!s.title) { toast('무슨 일정인지 써 주세요'); return; }
       if (!s.date) { toast('날짜를 골라 주세요'); return; }
       busy(true);
-      API.addSchedule(vid, s).then(function () { busy(false); toast('일정을 저장했어요'); location.hash = '#/v/' + vid + '/schedule'; })
+      API.addSchedule(vid, s).then(function () { busy(false); toast('일정을 저장했어요'); goTo('#/v/' + vid + '/schedule'); })
         .catch(function (err) { busy(false); toast(errMsg(err)); });
     } else if (k === 'contacts') {
       readContactInputs();
@@ -927,7 +969,7 @@
     });
   }
 
-  var BUSY_ROUTE = /^#\/(v\/[^/]+\/(new|preview|sched-new|contacts)|eup|add-village|invite)/;
+  var BUSY_ROUTE = /^#\/(v\/[^/]+\/(new|edit|preview|sched-new|contacts)|eup|add-village|invite)/;
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {

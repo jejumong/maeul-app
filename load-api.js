@@ -2,7 +2,7 @@
 (function () {
   var mock = /[?&]mock=1/.test(location.search);
   var s = document.createElement('script');
-  s.src = (mock ? 'api-mock.js' : 'api.js') + '?v=13';
+  s.src = (mock ? 'api-mock.js' : 'api.js') + '?v=14';
   s.async = false;
   document.head.appendChild(s);
 })();

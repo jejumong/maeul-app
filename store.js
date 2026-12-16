@@ -22,6 +22,10 @@ window.Store = (function () {
   }
   function onErr(e) { s.error = (e && e.code) || 'error'; emit(); }
 
+  function readKey(id) {
+    var n = s.notices.find(function (x) { return x.id === id; });
+    return id + ':' + (n && n.rev || 0);
+  }
   // 예약 공지: 등록 시간(publishAt)이 지난 공지만 주민에게 보입니다
   function shownAt(n) { return n.publishAt || n.createdAt || 0; }
   function published() {
@@ -78,12 +82,15 @@ window.Store = (function () {
     notices: function () { return published().sort(function (a, b) { return b.createdAt - a.createdAt; }); },
     notice: function (id) { return published().find(function (n) { return n.id === id; }) || null; },
 
-    isRead: function (id) { return readSet.has(id); },
+    // 고친 공지는 다시 "새 공지"가 됩니다 (공지 번호 + 고친 횟수로 기억)
+    isRead: function (id) { return readSet.has(readKey(id)); },
     markRead: function (id) {
-      if (readSet.has(id)) return;
-      readSet.add(id);
+      var k = readKey(id);
+      if (readSet.has(k)) return;
+      readSet.add(k);
       safeSet(READ_KEY, JSON.stringify(Array.from(readSet)));
-      window.API.markRead(vid(), id).catch(function () { /* 인터넷이 끊겨도 다음에 다시 보냄 */ });
+      var n = s.notices.find(function (x) { return x.id === id; });
+      window.API.markRead(vid(), id, n && n.rev || 0).catch(function () { /* 인터넷이 끊겨도 괜찮아요 */ });
     },
 
     event: function (id) { var x = s.schedule.find(function (e) { return e.id === id; }); return x ? asSched(x) : null; },

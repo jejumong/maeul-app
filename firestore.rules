@@ -41,10 +41,13 @@ service cloud.firestore {
         allow read: if true;
         allow create, update, delete: if isVillageAdmin(vid);
 
-        // 주민의 "확인했어요" 기록 (한 사람당 한 번)
-        match /reads/{uid} {
-          allow create: if signedIn() && request.auth.uid == uid;
-          allow read: if isVillageAdmin(vid) || (signedIn() && request.auth.uid == uid);
+        // 주민의 "확인했어요" 기록 (한 사람당, 공지를 고칠 때마다 한 번)
+        // 문서 이름은 "사용자번호_고친횟수"
+        match /reads/{rid} {
+          allow create: if signedIn()
+            && request.resource.data.rev is int
+            && rid == request.auth.uid + '_' + string(request.resource.data.rev);
+          allow read: if isVillageAdmin(vid);
         }
       }
 

@@ -102,14 +102,25 @@
         vids.forEach(function (v) { b.set(F.doc(col('villages', v, 'notices')), data); });
         return b.commit();
       },
+      // 공지 고치기: 고친 횟수(rev)가 하나 올라가고, 주민 앱에 다시 "고친 공지"로 맨 위에 나타납니다
+      updateNotice: function (vid, id, n) {
+        var data = cleanNotice(n);
+        delete data.createdAt;
+        data.updatedAt = Date.now();
+        data.rev = F.increment(1);
+        return F.updateDoc(ref('villages', vid, 'notices', id), data);
+      },
       deleteNotice: function (vid, id) { return F.deleteDoc(ref('villages', vid, 'notices', id)); },
-      markRead: function (vid, id) {
+      // "확인했어요" 기록 — 고친 공지는 다시 확인받습니다 (문서 이름: 사용자번호_고친횟수)
+      markRead: function (vid, id, rev) {
+        rev = rev || 0;
         return ensureAnon().then(function (uid) {
-          return F.setDoc(ref('villages', vid, 'notices', id, 'reads', uid), { at: Date.now() });
+          return F.setDoc(ref('villages', vid, 'notices', id, 'reads', uid + '_' + rev), { at: Date.now(), rev: rev });
         });
       },
-      countReads: function (vid, id) {
-        return F.getCountFromServer(col('villages', vid, 'notices', id, 'reads')).then(function (s) { return s.data().count; });
+      countReads: function (vid, id, rev) {
+        var q = F.query(col('villages', vid, 'notices', id, 'reads'), F.where('rev', '==', rev || 0));
+        return F.getCountFromServer(q).then(function (s) { return s.data().count; });
       },
 
       // ---------- 일정 ----------
