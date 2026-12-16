@@ -56,3 +56,24 @@ body.admin .bottombar .btn-line { min-height: 3.25rem; text-decoration: none; di
   body.admin .scroll::-webkit-scrollbar { display: block; width: 10px; }
   body.admin .scroll::-webkit-scrollbar-thumb { background: #C9C5BA; border-radius: 10px; }
 }
+
+/* 쉬운 날짜·시간 고르기 */
+.label { font-size: 1.125rem; font-weight: 800; }
+.pick { display: flex; flex-direction: column; gap: 0.5rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.chip { min-height: 3rem; padding: 0 1.125rem; border-radius: 999px; border: 2px solid var(--blue-soft); background: var(--blue-tint); color: var(--blue-deep); font-size: 1.125rem; font-weight: 800; }
+.chip:active { background: var(--blue-soft); }
+.pick-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.pick-row.three { grid-template-columns: 1.15fr 1fr 1fr; }
+.pick select { width: 100%; min-height: 3.75rem; font-size: 1.375rem; font-weight: 800; padding: 0 0.75rem; border: 2px solid #D9D6CC; border-radius: 1rem; background: #FFFFFF; color: var(--ink); }
+.pick select:disabled { background: #F1EFE9; color: #A9A59A; }
+.pick select:focus { outline: none; border-color: var(--blue); }
+.pick-say { font-size: 1.1875rem; font-weight: 800; color: var(--blue-deep); }
+
+/* 바로 / 예약 */
+.when-box { border: 3px solid var(--yellow); }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.seg button { min-height: 4rem; border-radius: 1rem; border: 2px solid #D9D6CC; background: #FFFFFF; font-size: 1.3125rem; font-weight: 800; color: var(--muted); display: flex; align-items: center; justify-content: center; gap: 0.375rem; }
+.seg button.on { background: var(--yellow); border-color: var(--yellow); color: var(--ink); }
+.wait-row { border: 2px dashed var(--yellow); }
+.a-meta.strong { font-weight: 800; color: var(--brown); font-size: 1.0625rem; }

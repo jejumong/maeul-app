@@ -21,7 +21,8 @@
     reads: {},         // 공지별 확인 수
     navCount: 0,
     recog: null,
-    busy: false
+    busy: false,
+    pub: { mode: 'now', date: '', time: '08:00' }  // 언제 등록할지
   };
 
   // ---------- 작은 도구들 ----------
@@ -258,10 +259,10 @@
     if (preview) {
       if (!state.eupDraft) { location.hash = '#/eup'; return ''; }
       var names = vs.filter(function (v) { return d.vids.indexOf(v.id) >= 0; }).map(function (v) { return v.name; }).join(', ');
-      return top('보내기 전 확인', '#/eup') + '<div class="scroll"><div class="preview-wrap">' +
+      return top('등록 전 확인', '#/eup') + '<div class="scroll"><div class="preview-wrap">' +
         '<span class="preview-label">받는 마을 (' + d.vids.length + '곳): ' + esc(names) + '</span>' +
-        previewCard(d) + '</div></div>' +
-        bar('<button class="btn-main" data-action="send-eup">' + I.check() + ' ' + d.vids.length + '개 마을에 보내기</button>' +
+        previewCard(d) + pubBox() + '</div></div>' +
+        bar('<button class="btn-main" data-action="send-eup">' + I.check() + ' ' + d.vids.length + '개 마을에 등록하기</button>' +
         '<a class="btn-line" href="#/eup">고치기</a>');
     }
     var boxes = vs.map(function (v) {
@@ -271,7 +272,122 @@
       '<div class="group-box"><span class="group-title">받는 마을</span><div class="chk-grid">' + (boxes || '<span class="help">마을을 먼저 추가해 주세요</span>') + '</div></div>' +
       noticeFields(d) +
       '<div class="field"><label for="f-author">보내는 곳</label><input id="f-author" maxlength="20" value="' + esc(d.author) + '"></div>' +
-      '</form></div>' + bar(submitBtn('frm-eup', '다음: 확인하고 보내기 ' + I.chev()));
+      '</form></div>' + bar(submitBtn('frm-eup', I.check() + ' 확인'));
+  }
+
+  // ---------- 쉬운 날짜·시간 고르기 ----------
+  // 날짜: 월·일만 고릅니다 (지난 날짜를 고르면 내년으로 봅니다)
+  function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  function opts(list, cur) {
+    return list.map(function (o) { return '<option value="' + o[0] + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
+  }
+  function datePick(px, ymdVal, allowEmpty, noChips) {
+    var m = '', d = '';
+    if (ymdVal) { var p = ymdVal.split('-'); m = +p[1]; d = +p[2]; }
+    var months = [], days = [];
+    for (var i = 1; i <= 12; i++) months.push([i, i + '월']);
+    for (var j = 1; j <= 31; j++) days.push([j, j + '일']);
+    if (allowEmpty) { months.unshift(['', '월']); days.unshift(['', '일']); }
+    var chips = [['0', '오늘'], ['1', '내일'], ['2', '모레']];
+    if (allowEmpty) chips.push(['none', '날짜 없음']);
+    return '<div class="pick" data-pick="date" data-px="' + px + '">' +
+      (noChips ? '' : '<div class="chips">' + chips.map(function (c) { return '<button type="button" class="chip" data-action="pick-day" data-px="' + px + '" data-add="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>') +
+      '<div class="pick-row"><select id="' + px + '-m" aria-label="월">' + opts(months, m) + '</select>' +
+      '<select id="' + px + '-d" aria-label="일">' + opts(days, d) + '</select></div>' +
+      '<div class="pick-say" id="' + px + '-say">' + esc(dateSay(px, m, d)) + '</div></div>';
+  }
+  function ymdFrom(m, d) {
+    if (!m || !d) return '';
+    var t = new Date(), y = t.getFullYear();
+    if (d > new Date(y, m, 0).getDate()) return 'bad';
+    var x = new Date(y, m - 1, d);
+    if (x < new Date(t.getFullYear(), t.getMonth(), t.getDate())) x = new Date(y + 1, m - 1, d);
+    return ymd(x);
+  }
+  function dateSay(px, m, d) {
+    var v = ymdFrom(+m, +d);
+    if (!m && !d) return '날짜를 정하지 않았어요';
+    if (!m || !d) return '월과 일을 모두 골라 주세요';
+    if (v === 'bad') return m + '월에는 ' + d + '일이 없어요';
+    var diff = Math.round((parseYmd(v) - parseYmd(ymd(new Date()))) / 86400000);
+    var rel = diff === 0 ? ' (오늘)' : diff === 1 ? ' (내일)' : diff === 2 ? ' (모레)' : '';
+    return '→ ' + (parseYmd(v).getFullYear() !== new Date().getFullYear() ? parseYmd(v).getFullYear() + '년 ' : '') + fmtDate(v) + rel;
+  }
+  function readDate(px) {
+    var m = document.getElementById(px + '-m'), d = document.getElementById(px + '-d');
+    if (!m || !d) return '';
+    if (!m.value && !d.value) return '';
+    if (!m.value || !d.value) return 'bad';
+    return ymdFrom(+m.value, +d.value);
+  }
+  // 시간: 오전/오후 · 시 · 분(5분 단위)
+  function timePick(px, hm, allowEmpty) {
+    var ap = '', h = '', mi = '0';
+    if (hm) {
+      var p = hm.split(':').map(Number), H = p[0], M = Math.round((p[1] || 0) / 5) * 5;
+      if (M === 60) { M = 0; H = (H + 1) % 24; }
+      ap = H < 12 ? 'am' : 'pm'; h = H % 12 === 0 ? 12 : H % 12; mi = M;
+    }
+    var aps = [['am', '오전'], ['pm', '오후']];
+    if (allowEmpty) aps.unshift(['', '시간 없음']);
+    var hs = [], ms = [];
+    for (var i = 1; i <= 12; i++) hs.push([i, i + '시']);
+    for (var j = 0; j < 60; j += 5) ms.push([j, (j < 10 ? '0' : '') + j + '분']);
+    return '<div class="pick" data-pick="time" data-px="' + px + '"><div class="pick-row three">' +
+      '<select id="' + px + '-ap" aria-label="오전 오후">' + opts(aps, ap) + '</select>' +
+      '<select id="' + px + '-h" aria-label="시"' + (allowEmpty && !ap ? ' disabled' : '') + '>' + opts(hs, h || 9) + '</select>' +
+      '<select id="' + px + '-mi" aria-label="분"' + (allowEmpty && !ap ? ' disabled' : '') + '>' + opts(ms, mi) + '</select></div></div>';
+  }
+  function readTime(px) {
+    var ap = document.getElementById(px + '-ap');
+    if (!ap || !ap.value) return '';
+    var h = +document.getElementById(px + '-h').value % 12 + (ap.value === 'pm' ? 12 : 0);
+    var m = +document.getElementById(px + '-mi').value;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  }
+  function setPickDate(px, x) {
+    var m = document.getElementById(px + '-m'), d = document.getElementById(px + '-d');
+    m.value = x ? x.getMonth() + 1 : ''; d.value = x ? x.getDate() : '';
+    updateSay(px);
+  }
+  function updateSay(px) {
+    var say = document.getElementById(px + '-say');
+    if (say) say.textContent = dateSay(px, document.getElementById(px + '-m').value, document.getElementById(px + '-d').value);
+  }
+
+  // ---------- 언제 등록할까요? (바로 / 예약) ----------
+  function pubBox() {
+    var p = state.pub;
+    var later = p.mode === 'later';
+    return '<div class="group-box when-box"><span class="group-title">언제 등록할까요?</span>' +
+      '<div class="seg"><button type="button" class="' + (later ? '' : 'on') + '" data-action="pub-mode" data-mode="now">' + (later ? '' : I.check()) + ' 지금 바로</button>' +
+      '<button type="button" class="' + (later ? 'on' : '') + '" data-action="pub-mode" data-mode="later">' + (later ? I.check() : '') + ' 예약하기</button></div>' +
+      (later ? '<span class="label">등록할 날짜</span>' + datePick('pub', p.date, false, true) +
+        '<span class="label">등록할 시간</span>' + timePick('pubt', p.time, false) +
+        '<span class="help">정한 시간이 되면 주민 앱에 공지가 나타나요. 그 전에는 주민에게 보이지 않아요.</span>'
+        : '<span class="help">등록하기를 누르면 바로 주민 앱에 나타나요.</span>') +
+      '</div>';
+  }
+  function keepPub() {
+    if (state.pub.mode === 'later' && document.getElementById('pub-m')) {
+      var d = readDate('pub'); if (d && d !== 'bad') state.pub.date = d;
+      state.pub.time = readTime('pubt') || state.pub.time;
+    }
+  }
+  function resetPub() { state.pub = { mode: 'now', date: ymd(addDays(new Date(), 1)), time: '08:00' }; }
+  // 등록 시각(밀리초). 문제가 있으면 안내하고 null
+  function pubTime() {
+    if (state.pub.mode !== 'later') return Date.now();
+    var d = readDate('pub'), t = readTime('pubt');
+    if (!d || d === 'bad') { toast('등록할 날짜를 다시 골라 주세요'); return null; }
+    var p = d.split('-').map(Number), q = t.split(':').map(Number);
+    var at = new Date(p[0], p[1] - 1, p[2], q[0], q[1]).getTime();
+    if (at < Date.now() + 60000) { toast('지금보다 뒤의 시간을 골라 주세요'); return null; }
+    return at;
+  }
+  function whenText(ts) {
+    var d = new Date(ts);
+    return fmtDate(ymd(d)) + ' ' + timeText(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
   }
 
   // ---------- 공지 입력 칸 (마을 공지·읍 공지 함께 씀) ----------
@@ -283,18 +399,19 @@
         '<textarea id="f-body" maxlength="2000" placeholder="주민들께 알릴 내용을 써 주세요">' + esc(d.body) + '</textarea>' +
         (hasSR ? '' : '<span class="help">키보드의 마이크 버튼을 눌러 말씀하셔도 글로 적힙니다.</span>') + '</div>' +
       '<div class="group-box"><span class="group-title">행사가 있으면 <span class="opt">(없으면 비워 두세요)</span></span>' +
-        '<div class="field-row"><div class="field"><label for="f-date">날짜</label><input id="f-date" type="date" value="' + esc(d.eventDate) + '"></div>' +
-        '<div class="field"><label for="f-time">시간</label><input id="f-time" type="time" value="' + esc(d.eventTime) + '"></div></div>' +
+        '<div class="field"><span class="label">날짜</span>' + datePick('ev', d.eventDate, true) + '</div>' +
+        '<div class="field"><span class="label">시간</span>' + timePick('evt', d.eventTime, true) + '</div>' +
         '<div class="field"><label for="f-place">어디서</label><input id="f-place" maxlength="40" placeholder="예: 마을회관 앞" value="' + esc(d.place) + '"></div>' +
         '<div class="field"><label for="f-bring">준비물</label><input id="f-bring" maxlength="80" placeholder="예: 목장갑, 모자" value="' + esc(d.bring) + '"></div>' +
       '</div>';
   }
   function readNoticeFields() {
-    return { title: val('f-title'), body: val('f-body'), eventDate: val('f-date'), eventTime: val('f-time'), place: val('f-place'), bring: val('f-bring'), author: val('f-author') || '이장' };
+    return { title: val('f-title'), body: val('f-body'), eventDate: readDate('ev'), eventTime: readTime('evt'), place: val('f-place'), bring: val('f-bring'), author: val('f-author') || '이장' };
   }
   function checkNotice(d) {
     if (!d.title) { toast('제목을 써 주세요'); return false; }
     if (!d.body) { toast('내용을 써 주세요'); return false; }
+    if (d.eventDate === 'bad') { toast('행사 날짜의 월과 일을 다시 골라 주세요'); return false; }
     if (d.eventTime && !d.eventDate) { toast('행사 날짜도 골라 주세요'); return false; }
     return true;
   }
@@ -325,18 +442,27 @@
     var keys = Object.keys(vSubs(vid));
     if (!loaded(keys)) return loadingView(villageName(vid));
     if (!got('v:' + vid)) return top('마을 관리', state.role === 'super' ? '#/' : '') + '<div class="scroll"><div class="empty" style="margin-top:1rem">없는 마을이에요</div></div>';
-    var ns = got('n:' + vid) || [];
-    var rows = ns.map(function (n) {
+    var now = Date.now();
+    function at(n) { return n.publishAt || n.createdAt || 0; }
+    var all = (got('n:' + vid) || []).slice().sort(function (a, b) { return at(b) - at(a); });
+    var waiting = all.filter(function (n) { return at(n) > now; }).reverse();
+    var ns = all.filter(function (n) { return at(n) <= now; });
+    function row(n, isWait) {
       var r = state.reads[n.id];
-      return '<div class="a-row"><div class="a-row-top"><span class="a-title">' + esc(n.title) + '</span>' +
-        '<span class="reads">확인<b>' + (r == null ? '…' : r + '명') + '</b></span></div>' +
-        '<span class="a-meta">' + esc(stamp(n.createdAt)) + ' · ' + esc(n.author || '이장') + (n.eventDate ? ' · 행사 ' + esc(fmtDate(n.eventDate)) : '') + '</span>' +
+      return '<div class="a-row' + (isWait ? ' wait-row' : '') + '"><div class="a-row-top"><span class="a-title">' + esc(n.title) + '</span>' +
+        (isWait ? '<span class="st wait">예약</span>' : '<span class="reads">확인<b>' + (r == null ? '…' : r + '명') + '</b></span>') + '</div>' +
+        (isWait ? '<span class="a-meta strong">' + esc(whenText(at(n))) + '에 등록돼요</span>' : '') +
+        '<span class="a-meta">' + (isWait ? '' : esc(stamp(at(n))) + ' · ') + esc(n.author || '이장') + (n.eventDate ? ' · 행사 ' + esc(fmtDate(n.eventDate)) : '') + '</span>' +
         '<span class="a-body clamp2">' + esc(n.body) + '</span>' +
-        '<div class="a-btns"><button class="del" data-action="del-notice" data-id="' + esc(n.id) + '">지우기</button></div></div>';
-    }).join('');
+        '<div class="a-btns"><button class="del" data-action="del-notice" data-id="' + esc(n.id) + '">' + (isWait ? '예약 취소' : '지우기') + '</button></div></div>';
+    }
+    var rows = ns.map(function (n) { return row(n, false); }).join('');
+    var waitRows = waiting.map(function (n) { return row(n, true); }).join('');
     loadReads(vid, ns);
+    if (waiting.length) { clearTimeout(state.waitTimer); state.waitTimer = setTimeout(function () { render(true); }, Math.min(at(waiting[0]) - now + 500, 3600000)); }
     return vTop(vid) + '<div class="scroll">' +
       '<div class="pad-top"><a class="btn-main big-write" href="#/v/' + vid + '/new">' + I.pen() + ' 새 공지 쓰기</a></div>' +
+      (waitRows ? '<div class="sec-title">예약된 공지 ' + waiting.length + '개</div><div class="list">' + waitRows + '</div>' : '') +
       '<div class="sec-title">보낸 공지 ' + ns.length + '개</div>' +
       '<div class="list">' + (rows || '<div class="empty">아직 보낸 공지가 없어요</div>') + '</div>' +
       '</div>' + vNav(vid, 'notices');
@@ -355,15 +481,15 @@
     var d = state.draft && state.draft.vid === vid ? state.draft : { vid: vid, title: '', body: '', eventDate: '', eventTime: '', place: '', bring: '', author: '이장' };
     if (preview) {
       if (!state.draft) { location.hash = '#/v/' + vid + '/new'; return ''; }
-      return top('보내기 전 확인', '#/v/' + vid + '/new') + '<div class="scroll"><div class="preview-wrap">' +
-        '<span class="preview-label">주민 휴대폰에 이렇게 보여요</span>' + previewCard(d) + '</div></div>' +
-        bar('<button class="btn-main" data-action="send-notice" data-id="' + vid + '">' + I.check() + ' 주민들에게 보내기</button>' +
+      return top('등록 전 확인', '#/v/' + vid + '/new') + '<div class="scroll"><div class="preview-wrap">' +
+        '<span class="preview-label">주민 휴대폰에 이렇게 보여요</span>' + previewCard(d) + pubBox() + '</div></div>' +
+        bar('<button class="btn-main" data-action="send-notice" data-id="' + vid + '">' + I.check() + ' 등록하기</button>' +
         '<a class="btn-line" href="#/v/' + vid + '/new">고치기</a>');
     }
     return top('새 공지 쓰기', '#/v/' + vid) + '<div class="scroll"><form class="form" id="frm-notice" data-form="notice" data-vid="' + vid + '" novalidate>' +
       noticeFields(d) +
       '<div class="field"><label for="f-author">보내는 사람</label><input id="f-author" maxlength="20" value="' + esc(d.author) + '"></div>' +
-      '</form></div>' + bar(submitBtn('frm-notice', '다음: 확인하고 보내기 ' + I.chev()));
+      '</form></div>' + bar(submitBtn('frm-notice', I.check() + ' 확인'));
   }
 
   // ---------- 마을: 일정 ----------
@@ -605,6 +731,16 @@
       if (state.navCount > 0) history.back(); else location.hash = el.getAttribute('href') || '#/';
     } else if (a === 'mic') {
       toggleMic(el.getAttribute('data-target'));
+    } else if (a === 'pick-day') {
+      var add = el.getAttribute('data-add');
+      setPickDate(el.getAttribute('data-px'), add === 'none' ? null : addDays(new Date(), +add));
+      var f0 = el.closest('[data-form]'); if (f0) f0.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (a === 'pub-mode') {
+      keepPub();
+      state.pub.mode = el.getAttribute('data-mode');
+      var sc0 = app.querySelector('.scroll'), top0 = sc0 ? sc0.scrollTop : 0;
+      render();
+      sc0 = app.querySelector('.scroll'); if (sc0) sc0.scrollTop = state.pub.mode === 'later' ? sc0.scrollHeight : top0;
     } else if (a === 'm-ok') {
       var fn = pendingConfirm; closeConfirm(); if (fn) fn();
     } else if (a === 'm-cancel') {
@@ -621,21 +757,30 @@
       }).catch(function (err) { state.busy = false; el.disabled = false; toast(errMsg(err)); });
     } else if (a === 'send-notice') {
       if (state.busy || !state.draft) return;
+      var at = pubTime(); if (at == null) return;
       state.busy = true; el.disabled = true;
-      API.addNotice(id, state.draft).then(function () {
-        state.busy = false; state.draft = null; toast('주민들에게 보냈어요'); location.hash = '#/v/' + id;
+      var later = state.pub.mode === 'later';
+      API.addNotice(id, Object.assign({}, state.draft, { publishAt: later ? at : 0 })).then(function () {
+        state.busy = false; state.draft = null;
+        toast(later ? whenText(at) + '에 등록되도록 예약했어요' : '주민 앱에 등록했어요');
+        location.hash = '#/v/' + id;
       }).catch(function (err) { state.busy = false; el.disabled = false; toast(errMsg(err)); });
     } else if (a === 'send-eup') {
       if (state.busy || !state.eupDraft) return;
+      var at2 = pubTime(); if (at2 == null) return;
       state.busy = true; el.disabled = true;
-      var d = state.eupDraft;
+      var later2 = state.pub.mode === 'later';
+      var d = Object.assign({}, state.eupDraft, { publishAt: later2 ? at2 : 0 });
       API.addNoticeMany(d.vids, d).then(function () {
-        state.busy = false; state.eupDraft = null; toast(d.vids.length + '개 마을에 보냈어요'); location.hash = '#/';
+        state.busy = false; state.eupDraft = null;
+        toast(later2 ? d.vids.length + '개 마을에 ' + whenText(at2) + ' 등록 예약' : d.vids.length + '개 마을에 등록했어요');
+        location.hash = '#/';
       }).catch(function (err) { state.busy = false; el.disabled = false; toast(errMsg(err)); });
     } else if (a === 'del-notice') {
       var n = (got('n:' + vid) || []).find(function (x) { return x.id === id; });
-      askConfirm('"' + (n ? n.title : '') + '" 공지를 지울까요?\n주민 화면에서도 사라지고 되돌릴 수 없어요.', '공지 지우기', function () {
-        API.deleteNotice(vid, id).then(function () { toast('공지를 지웠어요'); }).catch(function (err) { toast(errMsg(err)); });
+      var isWait = n && (n.publishAt || 0) > Date.now();
+      askConfirm(isWait ? '"' + n.title + '" 예약을 취소할까요?\n이 공지는 등록되지 않고 지워져요.' : '"' + (n ? n.title : '') + '" 공지를 지울까요?\n주민 화면에서도 사라지고 되돌릴 수 없어요.', isWait ? '예약 취소' : '공지 지우기', function () {
+        API.deleteNotice(vid, id).then(function () { toast(isWait ? '예약을 취소했어요' : '공지를 지웠어요'); }).catch(function (err) { toast(errMsg(err)); });
       });
     } else if (a === 'del-sched') {
       askConfirm('이 일정을 지울까요?\n되돌릴 수 없어요.', '일정 지우기', function () {
@@ -667,6 +812,18 @@
       askConfirm((el.getAttribute('data-name') || '이 관리자') + '님을 관리자에서 뺄까요?\n그 휴대폰에서는 더 이상 공지를 쓸 수 없어요.', '관리자에서 빼기', function () {
         API.removeAdmin(id).then(function () { toast('관리자에서 뺐어요'); }).catch(function (err) { toast(errMsg(err)); });
       });
+    }
+  });
+
+  app.addEventListener('change', function (e) {
+    var pk = e.target.closest('[data-pick]');
+    if (!pk) return;
+    var px = pk.getAttribute('data-px');
+    if (pk.getAttribute('data-pick') === 'date') updateSay(px);
+    else if (e.target.id === px + '-ap') {
+      var off = !e.target.value;
+      document.getElementById(px + '-h').disabled = off;
+      document.getElementById(px + '-mi').disabled = off;
     }
   });
 
@@ -712,6 +869,7 @@
       var d = Object.assign(readNoticeFields(), { vid: vid });
       if (!checkNotice(d)) return;
       state.draft = d;
+      resetPub();
       location.hash = '#/v/' + vid + '/preview';
     } else if (k === 'eup') {
       stopMic();
@@ -720,6 +878,7 @@
       if (!ed.vids.length) { toast('받는 마을을 하나 이상 골라 주세요'); return; }
       if (!checkNotice(ed)) return;
       state.eupDraft = ed;
+      resetPub();
       location.hash = '#/eup/preview';
     } else if (k === 'sched') {
       var s = { title: val('s-title'), date: val('s-date'), time: val('s-time'), place: val('s-place'), kind: val('s-kind'), memo: val('s-memo') };

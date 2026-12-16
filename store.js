@@ -22,6 +22,24 @@ window.Store = (function () {
   }
   function onErr(e) { s.error = (e && e.code) || 'error'; emit(); }
 
+  // 예약 공지: 등록 시간(publishAt)이 지난 공지만 주민에게 보입니다
+  function shownAt(n) { return n.publishAt || n.createdAt || 0; }
+  function published() {
+    var now = Date.now();
+    return s.notices.filter(function (n) { return shownAt(n) <= now; })
+      .map(function (n) { return Object.assign({}, n, { createdAt: shownAt(n) }); });
+  }
+  // 다음 예약 시간이 되면 화면을 새로 그립니다
+  var pubTimer = null;
+  function armTimer() {
+    clearTimeout(pubTimer);
+    var now = Date.now(), next = Infinity;
+    s.notices.forEach(function (n) { var t = shownAt(n); if (t > now && t < next) next = t; });
+    if (next === Infinity) return;
+    pubTimer = setTimeout(function () { emit(); armTimer(); }, Math.min(next - now + 500, 6 * 3600000));
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && s.notices.length) { emit(); armTimer(); } });
+
   var inqUnsub = null;
   function watchMine() {
     if (inqUnsub) inqUnsub();
@@ -43,7 +61,7 @@ window.Store = (function () {
     start: function () {
       var API = window.API, v = vid();
       API.watchVillage(v, function (x) { s.village = x; s.loaded.village = true; emit(); }, onErr);
-      API.watchNotices(v, function (l) { s.notices = l; s.loaded.notices = true; emit(); }, onErr);
+      API.watchNotices(v, function (l) { s.notices = l; s.loaded.notices = true; armTimer(); emit(); }, onErr);
       API.watchSchedule(v, function (l) { s.schedule = l; s.loaded.schedule = true; emit(); }, onErr);
       // 문의를 남긴 적이 있는 휴대폰만 "내가 남긴 문의"를 불러옵니다
       if (API.auth.current()) watchMine();
@@ -57,8 +75,8 @@ window.Store = (function () {
       return c;
     },
 
-    notices: function () { return s.notices.slice().sort(function (a, b) { return b.createdAt - a.createdAt; }); },
-    notice: function (id) { return s.notices.find(function (n) { return n.id === id; }) || null; },
+    notices: function () { return published().sort(function (a, b) { return b.createdAt - a.createdAt; }); },
+    notice: function (id) { return published().find(function (n) { return n.id === id; }) || null; },
 
     isRead: function (id) { return readSet.has(id); },
     markRead: function (id) {
@@ -71,12 +89,12 @@ window.Store = (function () {
     event: function (id) { var x = s.schedule.find(function (e) { return e.id === id; }); return x ? asSched(x) : null; },
     scheduleFor: function (date) {
       var own = s.schedule.filter(function (x) { return x.date === date; }).map(asSched);
-      var fromN = s.notices.filter(function (n) { return n.eventDate === date; }).map(asEvent);
+      var fromN = published().filter(function (n) { return n.eventDate === date; }).map(asEvent);
       return own.concat(fromN).sort(byTime);
     },
     upcoming: function (fromDate) {
       var own = s.schedule.filter(function (x) { return x.date >= fromDate; }).map(asSched);
-      var fromN = s.notices.filter(function (n) { return n.eventDate && n.eventDate >= fromDate; }).map(asEvent);
+      var fromN = published().filter(function (n) { return n.eventDate && n.eventDate >= fromDate; }).map(asEvent);
       return own.concat(fromN).sort(byTime);
     },
 

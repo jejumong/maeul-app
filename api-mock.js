@@ -35,8 +35,8 @@
     updateContacts: function (vid, c) { db.villages[vid].contacts = c; save(); return later(); },
 
     watchNotices: function (vid, cb) { return watch(function () { cb(vals(db.notices).filter(function (n) { return n.vid === vid; }).sort(function (a, b) { return b.createdAt - a.createdAt; })); }); },
-    addNotice: function (vid, n) { var o = Object.assign({}, n, { vid: vid, createdAt: Date.now() }); db.notices[id()] = o; save(); return later(); },
-    addNoticeMany: function (vids, n) { vids.forEach(function (v) { db.notices[id()] = Object.assign({}, n, { vid: v, createdAt: Date.now() }); }); save(); return later(); },
+    addNotice: function (vid, n) { var o = Object.assign({}, n, { vid: vid, createdAt: Date.now(), publishAt: n.publishAt || Date.now() }); delete o.vids; db.notices[id()] = o; save(); return later(); },
+    addNoticeMany: function (vids, n) { vids.forEach(function (v) { var o = Object.assign({}, n, { vid: v, createdAt: Date.now(), publishAt: n.publishAt || Date.now() }); delete o.vids; db.notices[id()] = o; }); save(); return later(); },
     deleteNotice: function (vid, nid) { delete db.notices[nid]; save(); return later(); },
     markRead: function (vid, nid) { return ensureAnon().then(function (uid) { db.reads[nid + '/' + uid] = { at: Date.now() }; save(); }); },
     countReads: function (vid, nid) { return later(Object.keys(db.reads).filter(function (k) { return k.indexOf(nid + '/') === 0; }).length); },

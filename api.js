@@ -55,6 +55,7 @@
       return {
         title: String(n.title || '').slice(0, 80), body: String(n.body || '').slice(0, 3000),
         author: String(n.author || '이장').slice(0, 30), createdAt: Date.now(),
+        publishAt: n.publishAt && n.publishAt > Date.now() ? n.publishAt : Date.now(),
         eventDate: n.eventDate || '', eventTime: n.eventTime || '', place: String(n.place || '').slice(0, 60), bring: String(n.bring || '').slice(0, 120)
       };
     }
