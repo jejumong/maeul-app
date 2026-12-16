@@ -627,8 +627,26 @@
     if (document.visibilityState === 'visible' && ymd(new Date()) !== lastDay) { lastDay = ymd(new Date()); render(); }
   });
 
+  var BUSY_ROUTE = /^#\/ask/;
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { /* 미리보기 환경 등에서는 무시 */ }); });
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        // 앱을 다시 볼 때마다 새 버전이 있는지 확인합니다
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update().catch(function () {}); });
+      }).catch(function () { /* 미리보기 환경 등에서는 무시 */ });
+    });
+    // 새 버전이 설치되면 화면을 한 번 새로 불러옵니다 (글을 쓰는 중이면 다 쓴 뒤에)
+    var hadController = !!navigator.serviceWorker.controller, reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController || reloading) { hadController = true; return; }
+      function tryReload() {
+        if (reloading) return;
+        if (BUSY_ROUTE.test(location.hash) || document.querySelector('.modal-bg')) return;
+        reloading = true; location.reload();
+      }
+      tryReload();
+      window.addEventListener('hashchange', tryReload);
+    });
   }
 
   // 서버가 준비되면 데이터를 받기 시작합니다

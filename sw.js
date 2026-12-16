@@ -1,6 +1,6 @@
 // 앱 파일을 휴대폰에 저장해 두어, 인터넷이 잠깐 끊겨도 화면이 열리게 합니다.
 // 파일을 고쳐서 다시 올릴 때는 아래 버전 숫자를 하나 올려 주세요.
-var CACHE = 'handong-v10';
+var CACHE = 'handong-v11';
 var FILES = [
   './',
   'index.html',
@@ -43,8 +43,10 @@ self.addEventListener('fetch', function (e) {
   var isSdk = url.hostname === 'www.gstatic.com' && url.pathname.indexOf('/firebasejs/') === 0;
   if (!sameOrigin && !isFont && !isSdk) return;
 
+  // 앱 파일은 매번 서버에 "바뀐 게 있나요?"를 물어봅니다 (바뀐 게 없으면 아주 짧게 끝나요)
+  var net = sameOrigin ? fetch(req.url, { cache: 'no-cache' }) : fetch(req);
   e.respondWith(
-    fetch(req).then(function (res) {
+    net.then(function (res) {
       if (res && (res.ok || res.type === 'opaque')) {
         var copy = res.clone();
         caches.open(CACHE).then(function (c) { c.put(req, copy); });
