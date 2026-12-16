@@ -1,7 +1,7 @@
 // 한동리 마을 앱 — 화면과 동작
 (function () {
   'use strict';
-  var APP_VERSION = '12';
+  var APP_VERSION = '13';
 
   var C = window.HD_CONFIG || {};
   var Store = window.Store;
@@ -175,10 +175,9 @@
     var items = [
       ['home', '#/', I.cal(), '오늘'],
       ['schedule', '#/schedule', I.list(), '일정'],
-      ['notices', '#/notices', I.megaphone(), '지난 공지'],
       ['contacts', '#/contacts', I.book(), '연락처']
     ];
-    return '<nav class="nav" aria-label="메뉴">' + items.map(function (it) {
+    return '<nav class="nav three" aria-label="메뉴">' + items.map(function (it) {
       var on = it[0] === active;
       return '<a href="' + it[1] + '" class="' + (on ? 'on' : '') + '"' + (on ? ' aria-current="page"' : '') + '>' + it[2] + it[3] + '</a>';
     }).join('') + '</nav>';
@@ -222,6 +221,8 @@
     } else {
       card = '<section class="card notice-card"><span class="n-title" style="font-size:1.375rem">아직 공지가 없어요</span></section>';
     }
+    // 지난 공지는 탭 대신 공지 카드 바로 아래에서 들어갑니다
+    if (list.length > 1) card += '<a class="btn-line more-btn past-btn" href="#/notices">' + I.megaphone() + ' 지난 공지 모두 보기 (' + list.length + '개)</a>';
 
     var rows = items.length ? '<div class="list">' + items.map(function (it, i) {
       var sub = esc(it.kind) + (it.place ? ' · ' + esc(it.place) : '');
@@ -393,8 +394,8 @@
         '<p class="clamp2">' + esc(n.body.replace(/\s+/g, ' ')) + '</p>' +
         '</span><span class="row-chev">' + I.chev() + '</span></a>';
     }).join('') + '</div>' : '<div class="empty" style="margin-top:1rem">아직 공지가 없어요</div>';
-    return '<div class="topbar"><span class="page-title">지난 공지</span>' + '</div>' +
-      '<div class="scroll">' + body + '</div>' + navBar('notices');
+    return '<div class="topbar"><a class="pill-btn back" href="#/" data-action="back">' + I.back() + ' 뒤로</a><span class="page-title">지난 공지</span><span></span></div>' +
+      '<div class="scroll">' + body + '</div>' + navBar('home');
   }
 
   // ---------- 주민: 설치 안내 ----------

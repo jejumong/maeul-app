@@ -3,7 +3,7 @@
 // 마을 관리자: 초대 링크로 한 번 등록 → 자기 마을의 공지·일정·문의·연락처만 관리
 (function () {
   'use strict';
-  var APP_VERSION = '12';
+  var APP_VERSION = '13';
 
   var app = document.getElementById('app');
   var toastEl = document.getElementById('toast');
@@ -400,7 +400,7 @@
         '<textarea id="f-body" maxlength="2000" placeholder="주민들께 알릴 내용을 써 주세요">' + esc(d.body) + '</textarea>' +
         (hasSR ? '' : '<span class="help">키보드의 마이크 버튼을 눌러 말씀하셔도 글로 적힙니다.</span>') + '</div>' +
       '<div class="group-box"><span class="group-title">행사가 있으면 <span class="opt">(없으면 비워 두세요)</span></span>' +
-        '<div class="field"><span class="label">날짜</span>' + datePick('ev', d.eventDate, true) + '</div>' +
+        '<div class="field"><span class="label">날짜</span>' + datePick('ev', d.eventDate, true, true) + '</div>' +
         '<div class="field"><span class="label">시간</span>' + timePick('evt', d.eventTime, true) + '</div>' +
         '<div class="field"><label for="f-place">어디서</label><input id="f-place" maxlength="40" placeholder="예: 마을회관 앞" value="' + esc(d.place) + '"></div>' +
         '<div class="field"><label for="f-bring">준비물</label><input id="f-bring" maxlength="80" placeholder="예: 목장갑, 모자" value="' + esc(d.bring) + '"></div>' +
